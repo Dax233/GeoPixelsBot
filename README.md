@@ -83,3 +83,5 @@ This project is licensed under the GNU General Public License v3.0 - see the [LI
 
 ---
 *Original work by nymtuta. Enhanced with ❤️ by Dax233.*
+
+The language selector supports Français / English / 中文.
