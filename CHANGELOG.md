@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Chunked Pixel Batching:** Split large pixel placement requests into batches of up to 5,000 pixels (`MAX_BATCH_SIZE`) with a 500ms delay between batches to avoid request bursts, stopping remaining batches on API backoff.
 - **Max Energy Detection:** Removed the artificial 200-energy cap so the bot directly uses the detected in-game maximum energy limit (falling back to 200 only when undetected).
 - **Launcher Initialization:** Waited for core game globals (`maxEnergy` and `Colors`) to become available before injecting the launcher button and panel, with a graceful fallback if `#controls-left` is present after timeout.
+
 ## [0.4.2] - 2025-11-22
 ### Added
 - **Advanced GUI Settings:** Added checkboxes for "Place Free Colors", "Place Transparent", and "Audio Alerts" directly in the panel.
