@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - viewport independence (fix camera centering requirement)
 - visual debugging overlay
 
+## [0.4.4] - 2026-12-08
+### Added
+- **Multi-Language Localization (i18n):** Added full French localization alongside centralized English and Chinese presentation strings for the GUI, tooltips, notifications, logs, and live statistics (PR #5).
+- **Language Selector:** Added a persistent language selector (`ghostBotLanguage_v1`) with automatic browser-language detection and locale-aware number formatting, while preserving `ghostBotConfig_v2`.
+- **French Script Metadata:** Added `@description:fr` to the userscript metadata block and updated `README.md` to document the language selector.
+
+### Fixed
+- **Dynamic Version Display:** Granted `GM_info` and read the panel header and startup log version directly from `@version` metadata instead of displaying a hardcoded version label.
+
+## [0.4.3] - 2026-03-29
+### Changed
+- **Chunked Pixel Batching:** Split large pixel placement requests into batches of up to 5,000 pixels (`MAX_BATCH_SIZE`) with a 500ms delay between batches to avoid request bursts, stopping remaining batches on API backoff.
+- **Max Energy Detection:** Removed the artificial 200-energy cap so the bot directly uses the detected in-game maximum energy limit (falling back to 200 only when undetected).
+- **Launcher Initialization:** Waited for core game globals (`maxEnergy` and `Colors`) to become available before injecting the launcher button and panel, with a graceful fallback if `#controls-left` is present after timeout.
 ## [0.4.2] - 2025-11-22
 ### Added
 - **Advanced GUI Settings:** Added checkboxes for "Place Free Colors", "Place Transparent", and "Audio Alerts" directly in the panel.
