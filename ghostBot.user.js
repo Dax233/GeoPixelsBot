@@ -57,6 +57,31 @@
         "source": "运行模式:",
         "fr": "Mode :"
     },
+    "canvas": {
+        "en": "Target Canvas:",
+        "zh": "目标画布：",
+        "fr": "Canevas cible :"
+    },
+    "canvasWorld": {
+        "en": "🌍 World Canvas",
+        "zh": "🌍 世界画布 (World)",
+        "fr": "🌍 Canevas Monde"
+    },
+    "canvasEvent": {
+        "en": "🎄 Event Canvas",
+        "zh": "🎄 活动画布 (Event)",
+        "fr": "🎄 Canevas Événement"
+    },
+    "eventId": {
+        "en": "Event ID:",
+        "zh": "活动 ID：",
+        "fr": "ID d’événement :"
+    },
+    "eventIdHelp": {
+        "en": "EventId for the event canvas (1 for Christmas)",
+        "zh": "活动画布对应的 EventId（圣诞活动为 1）",
+        "fr": "EventId du canevas événement (1 pour Noël)"
+    },
     "build": {
         "en": "🔨 Build Mode",
         "zh": "🔨 建造",
@@ -491,6 +516,8 @@
     energyThreshold: 10,
     maxEnergyLimit: 200,
     mode: "build",
+    canvasMode: "world",
+    eventId: 1,
     placeTransparent: false,
     placeFree: true,
     audioAlert: false,
@@ -567,6 +594,10 @@
       if (!r) throw new Error("Invalid hex color: " + hex);
       return new Color(r[1].hToI(), r[2].hToI(), r[3].hToI(), r[4].hToI());
     }
+    static fromId(id) {
+      if (id === -1) return new Color(0, 0, 0, 0);
+      return new Color((id >> 16) & 0xff, (id >> 8) & 0xff, id & 0xff, 255);
+    }
     hex = () =>
       `#${this.r.iToH()}${this.g.iToH()}${this.b.iToH()}${this.a.iToH()}`;
     websiteId = () =>
@@ -629,7 +660,7 @@
       try {
         return await asyncFn(...args);
       } catch (e) {
-        log(LOG_LEVELS.error, e.message);
+        log(LOG_LEVELS.error, e?.message ?? e);
         console.error(e);
       }
     };
@@ -639,11 +670,31 @@
   const offscreen = document.createElement("canvas");
   const offCtx = offscreen.getContext("2d", { willReadFrequently: true });
   const tilePixelCache = new Map();
+  const serverTileCache = new Map();
+  const tileTimestamps = new Map();
+
+  const loadImageAsync = (src) =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
+    });
+
+  const webpToTileData = async (webp, width = TILE_SIZE, height = TILE_SIZE) => {
+    const img = await loadImageAsync(`data:image/webp;base64,${webp}`);
+    offscreen.width = width;
+    offscreen.height = height;
+    offCtx.clearRect(0, 0, width, height);
+    offCtx.drawImage(img, 0, 0);
+    return offCtx.getImageData(0, 0, width, height).data;
+  };
 
   const getTileData = (tileKey, bitmap) => {
     if (!tilePixelCache.has(tileKey)) {
       offscreen.width = bitmap.width;
       offscreen.height = bitmap.height;
+      offCtx.clearRect(0, 0, bitmap.width, bitmap.height);
       offCtx.drawImage(bitmap, 0, 0);
       const { data } = offCtx.getImageData(0, 0, bitmap.width, bitmap.height);
       tilePixelCache.set(tileKey, data);
@@ -717,11 +768,40 @@
     }, 4000);
   };
 
+  // Target canvas energy source (isolated from frontend World/Event tab switch)
+  const getTargetEnergySource = () => {
+    if (botConfig.canvasMode === "event") {
+      const eventId = Number(botConfig.eventId) || 1;
+      if (typeof getEventEnergyEntry === "function") {
+        return getEventEnergyEntry(eventId);
+      }
+      if (
+        typeof userData !== "undefined" &&
+        Array.isArray(userData?.eventEnergy)
+      ) {
+        return userData.eventEnergy.find((e) => e.eventId === eventId) || null;
+      }
+      return null;
+    }
+    if (
+      typeof userData !== "undefined" &&
+      userData &&
+      Object.keys(userData).length > 0
+    ) {
+      return userData;
+    }
+    return null;
+  };
+
   // Centralized Max Energy Logic
   const MaxEnergy = (() => {
     let cached = null;
 
     const detect = () => {
+      const src = getTargetEnergySource();
+      if (src && typeof src.maxEnergy === "number" && src.maxEnergy > 0) {
+        return src.maxEnergy;
+      }
       if (typeof usw.maxEnergy !== "undefined") return usw.maxEnergy;
       if (typeof maxEnergy !== "undefined") return maxEnergy;
       return null;
@@ -852,6 +932,17 @@
               <option value="build" data-gb-i18n="build">${t("build")}</option>
               <option value="maintain" data-gb-i18n="maintain">${t("maintain")}</option>
             </select>
+          </div>
+          <div class="gb-ctrl-row">
+            <label for="bot-canvas-select" class="gb-label" data-gb-i18n="canvas">${t("canvas")}</label>
+            <select id="bot-canvas-select" class="gb-input">
+              <option value="world" data-gb-i18n="canvasWorld">${t("canvasWorld")}</option>
+              <option value="event" data-gb-i18n="canvasEvent">${t("canvasEvent")}</option>
+            </select>
+          </div>
+          <div class="gb-ctrl-row" id="event-id-row" style="display:none">
+            <label for="event-id-input" class="gb-label" data-gb-i18n="eventId">${t("eventId")}</label>
+            <input id="event-id-input" type="number" min="1" step="1" class="gb-input" data-gb-title="eventIdHelp" title="${t("eventIdHelp")}" aria-label="${t("eventIdHelp")}">
           </div>
           <div class="gb-ctrl-row">
             <div class="gb-label-row">
@@ -1012,6 +1103,9 @@
     const thresholdInput = panel.querySelector("#energy-threshold-input");
     const thresholdSlider = panel.querySelector("#energy-threshold-slider");
     const modeSelect = panel.querySelector("#bot-mode-select");
+    const canvasSelect = panel.querySelector("#bot-canvas-select");
+    const eventIdRow = panel.querySelector("#event-id-row");
+    const eventIdInput = panel.querySelector("#event-id-input");
     const chkFree = panel.querySelector("#chk-free-color");
     const chkTrans = panel.querySelector("#chk-transparent");
     const chkAudio = panel.querySelector("#chk-audio");
@@ -1048,6 +1142,19 @@
         if (statsDiv)
           statsDiv.style.display =
             botConfig.mode === "maintain" ? "block" : "none";
+      }
+      if (e.target.id === "bot-canvas-select") {
+        updateConfig("canvasMode", e.target.value);
+        if (eventIdRow)
+          eventIdRow.style.display =
+            botConfig.canvasMode === "event" ? "flex" : "none";
+        if (usw.ghostBotGui) usw.ghostBotGui.refreshMax(true);
+      }
+      if (e.target.id === "event-id-input") {
+        const parsed = Math.max(1, parseInt(e.target.value, 10) || 1);
+        e.target.value = parsed;
+        updateConfig("eventId", parsed);
+        if (usw.ghostBotGui) usw.ghostBotGui.refreshMax(true);
       }
       if (e.target.id === "chk-free-color") {
         updateConfig("placeFree", e.target.checked);
@@ -1086,6 +1193,11 @@
     if (thresholdInput) thresholdInput.value = botConfig.energyThreshold;
     if (thresholdSlider) thresholdSlider.value = botConfig.energyThreshold;
     if (modeSelect) modeSelect.value = botConfig.mode;
+    if (canvasSelect) canvasSelect.value = botConfig.canvasMode || "world";
+    if (eventIdInput) eventIdInput.value = Number(botConfig.eventId) || 1;
+    if (eventIdRow)
+      eventIdRow.style.display =
+        botConfig.canvasMode === "event" ? "flex" : "none";
     if (chkFree) chkFree.checked = botConfig.placeFree;
     if (chkTrans) chkTrans.checked = botConfig.placeTransparent;
     if (chkAudio) chkAudio.checked = botConfig.audioAlert;
@@ -1128,11 +1240,15 @@
       const btnStart = panel.querySelector("#btn-start");
       const btnStop = panel.querySelector("#btn-stop");
       const modeSelect = panel.querySelector("#bot-mode-select");
+      const canvasSelect = panel.querySelector("#bot-canvas-select");
+      const eventIdInput = panel.querySelector("#event-id-input");
       if (btnStart && btnStop && modeSelect) {
         btnStart.disabled = running;
         btnStop.disabled = !running;
         modeSelect.disabled = running;
       }
+      if (canvasSelect) canvasSelect.disabled = running;
+      if (eventIdInput) eventIdInput.disabled = running;
     };
 
     // Core: Update Max Energy & Clamp
@@ -1219,9 +1335,15 @@
 
   const tryRelog = withErrorHandling(async () => {
     tokenUser = "";
-    log(LOG_LEVELS.info, "Attempting AutoLogin...");
-    await usw.tryAutoLogin();
-    if (!tokenUser.length) {
+    if (typeof usw.tryAutoLogin === "function") {
+      log(LOG_LEVELS.info, "Attempting AutoLogin...");
+      try {
+        await usw.tryAutoLogin();
+      } catch (e) {
+        log(LOG_LEVELS.warn, e?.message ?? e);
+      }
+    }
+    if (!tokenUser.length && GOOGLE_CLIENT_ID && typeof google !== "undefined") {
       log(LOG_LEVELS.info, "AutoLogin failed, attempting relog with google");
       await new Promise((resolve) => {
         google.accounts.id.initialize({
@@ -1232,8 +1354,10 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ token: e.credential }),
             });
-            if (!r.ok)
-              return log(LOG_LEVELS.info, "Google authentication failed");
+            if (!r.ok) {
+              log(LOG_LEVELS.info, "Google authentication failed");
+              return resolve();
+            }
             const data = await r.json();
             await logIn(data);
             resolve();
@@ -1315,20 +1439,163 @@
     );
   };
 
-  const getPixelsToPlace = () => {
-    if (!ghostPixelData) setGhostPixelData();
-    tilePixelCache.clear();
-    // tileImageCache check
-    if (
-      typeof tileImageCache === "undefined" ||
-      !(tileImageCache instanceof Map)
-    ) {
-      log(LOG_LEVELS.error, "Page's `tileImageCache` Map is not available.");
-      return [];
+  const updatePlacedPixels = async () => {
+    if (!ghostPixelData || ghostPixelData.length === 0) return false;
+
+    const tileMap = new Map();
+    for (const p of ghostPixelData) {
+      if (!tileMap.has(p.tileKey)) {
+        tileMap.set(p.tileKey, { x: p.tileX, y: p.tileY, key: p.tileKey });
+      }
     }
-    const pixelsToPlace = [];
-    if (ghostPixelData) {
+    const tilesToFetch = Array.from(tileMap.values());
+    if (tilesToFetch.length === 0) return false;
+
+    try {
+      for (let i = 0; i < tilesToFetch.length; i += 9) {
+        const batch = tilesToFetch.slice(i, i + 9);
+        const res = await fetch("/GetPixelsCached", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            Tiles: batch.map((tile) => ({
+              x: tile.x,
+              y: tile.y,
+              timestamp: serverTileCache.has(tile.key)
+                ? tileTimestamps.get(tile.key) || 0
+                : 0,
+            })),
+          }),
+        });
+        if (!res.ok) {
+          throw new Error(`GetPixelsCached HTTP ${res.status}`);
+        }
+        const r = await res.json();
+        const serverTs = r.ServerTimestamp;
+        if (!r.Tiles || typeof r.Tiles !== "object") continue;
+
+        for (const [n, tile] of Object.entries(r.Tiles)) {
+          const coord = n
+            .split("_")
+            .filter((s) => s !== "")
+            .map(Number)
+            .filter(Number.isFinite);
+          if (coord.length < 2) continue;
+          const [tx, ty] = coord;
+          const tileKey = `${tx},${ty}`;
+
+          if (tile.Type === "full" && tile.ColorWebP) {
+            const tileData = await webpToTileData(
+              tile.ColorWebP,
+              TILE_SIZE,
+              TILE_SIZE
+            );
+            serverTileCache.set(tileKey, tileData);
+            if (serverTs) tileTimestamps.set(tileKey, serverTs);
+          } else if (tile.Type === "delta") {
+            const tileData = serverTileCache.get(tileKey);
+            if (tileData && Array.isArray(tile.Pixels)) {
+              for (const p of tile.Pixels) {
+                const [gridX, gridY, colorId] = p;
+                const lx = gridX - tx;
+                const ly = gridY - ty;
+                if (lx < 0 || lx >= TILE_SIZE || ly < 0 || ly >= TILE_SIZE)
+                  continue;
+                const idx = (ly * TILE_SIZE + lx) * 4;
+                const c = Color.fromId(colorId);
+                tileData[idx] = c.r;
+                tileData[idx + 1] = c.g;
+                tileData[idx + 2] = c.b;
+                tileData[idx + 3] = c.a;
+              }
+              if (serverTs) tileTimestamps.set(tileKey, serverTs);
+            }
+          }
+        }
+      }
+      return true;
+    } catch (e) {
+      log(LOG_LEVELS.warn, `GetPixelsCached fallback: ${e?.message ?? e}`);
+      return false;
+    }
+  };
+
+  const getPixelsToPlace = async () => {
+    if (!ghostPixelData) setGhostPixelData();
+    if (!ghostPixelData || ghostPixelData.length === 0) return [];
+
+    // Event canvas mode: read from the event layer's tile cache (separate from World)
+    if (botConfig.canvasMode === "event") {
+      const eventId = Number(botConfig.eventId) || 1;
+      if (typeof syncEventLayers === "function") {
+        isPageVisible = true;
+        await syncEventLayers("full");
+      }
+      tilePixelCache.clear();
+      const eventState =
+        typeof eventLayers !== "undefined" &&
+        eventLayers !== null &&
+        typeof eventLayers.get === "function"
+          ? eventLayers.get(eventId)
+          : null;
+      const eventTileCache = eventState?.cache;
+      if (!eventTileCache || typeof eventTileCache.get !== "function") {
+        log(
+          LOG_LEVELS.warn,
+          `Event layer ${eventId} tile cache is not available.`
+        );
+        return [];
+      }
+      const pixelsToPlace = [];
       for (const p of ghostPixelData) {
+        const tile = eventTileCache.get(p.tileKey);
+        if (tile?.colorBitmap) {
+          const tileData = getTileData(p.tileKey, tile.colorBitmap);
+          if (
+            needsPlacing(
+              p,
+              p.tileKey,
+              tileData,
+              tile.colorBitmap.width,
+              tile.colorBitmap.height
+            )
+          )
+            pixelsToPlace.push(p);
+        } else {
+          pixelsToPlace.push(p);
+        }
+      }
+      return orderGhostPixels(pixelsToPlace);
+    }
+
+    const fetchedFromServer = await updatePlacedPixels();
+    tilePixelCache.clear();
+
+    const hasPageTileCache =
+      typeof tileImageCache !== "undefined" &&
+      tileImageCache !== null &&
+      typeof tileImageCache.get === "function";
+
+    if (!fetchedFromServer) {
+      if (typeof synchronize === "function") {
+        isPageVisible = true;
+        await synchronize("full");
+      }
+      if (!hasPageTileCache) {
+        log(LOG_LEVELS.error, "Page's `tileImageCache` Map is not available.");
+        return [];
+      }
+    }
+
+    const pixelsToPlace = [];
+    for (const p of ghostPixelData) {
+      const serverTile = serverTileCache.get(p.tileKey);
+      if (serverTile) {
+        if (needsPlacing(p, p.tileKey, serverTile, TILE_SIZE, TILE_SIZE))
+          pixelsToPlace.push(p);
+        continue;
+      }
+      if (hasPageTileCache) {
         const tile = tileImageCache.get(p.tileKey);
         if (tile?.colorBitmap) {
           const tileData = getTileData(p.tileKey, tile.colorBitmap);
@@ -1342,8 +1609,10 @@
             )
           )
             pixelsToPlace.push(p);
-        } else pixelsToPlace.push(p);
+          continue;
+        }
       }
+      pixelsToPlace.push(p);
     }
     return orderGhostPixels(pixelsToPlace);
   };
@@ -1354,17 +1623,34 @@
     let lastStatus = -1;
     let lastHeaders = null;
 
+    const isEventCanvas = botConfig.canvasMode === "event";
+    const endpoint = isEventCanvas
+      ? "https://geopixels.net/PlacePixelsEvent"
+      : "https://geopixels.net/PlacePixel";
+
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       try {
-        const r = await fetch("https://geopixels.net/PlacePixel", {
+        const payload = isEventCanvas
+          ? {
+              UserId: userID,
+              Token: tokenUser,
+              EventId: Number(botConfig.eventId) || 1,
+              Pixels: pixels.map((c) => ({
+                GridX: c.GridX,
+                GridY: c.GridY,
+                Color: c.Color,
+              })),
+            }
+          : {
+              Token: tokenUser,
+              Subject: subject,
+              UserId: userID,
+              Pixels: pixels.map((c) => ({ ...c, UserId: userID })),
+            };
+        const r = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            Token: tokenUser,
-            Subject: subject,
-            UserId: userID,
-            Pixels: pixels.map((c) => ({ ...c, UserId: userID })),
-          }),
+          body: JSON.stringify(payload),
         });
 
         lastStatus = r.status;
@@ -1394,6 +1680,13 @@
   }
 
   const getCurrentEnergy = () => {
+    const src = getTargetEnergySource();
+    if (src) {
+      if (typeof computeEnergyState === "function") {
+        return computeEnergyState(src).current;
+      }
+      if (typeof src.energy === "number") return src.energy;
+    }
     if (typeof usw.currentEnergy !== "undefined") return usw.currentEnergy;
     if (typeof currentEnergy !== "undefined") return currentEnergy;
     return 0;
@@ -1410,7 +1703,7 @@
 
       // Throttle expensive pixel calculation (every 5 ticks/seconds)
       if (throttleCounter > 0 && throttleCounter % 5 === 0) {
-        lastPixels = getPixelsToPlace();
+        lastPixels = await getPixelsToPlace();
         // Update progress bar during wait
         if (usw.ghostBotGui) {
           usw.ghostBotGui.updateProgress({
@@ -1488,10 +1781,7 @@
       usw.ghostBotGui.updateFixCount(0);
 
     while (!stopWhileLoop && isRunning) {
-      isPageVisible = true;
-      await synchronize("full");
-
-      let pixelsToPlace = getPixelsToPlace();
+      let pixelsToPlace = await getPixelsToPlace();
       const totalPixelsInTemplate = ghostPixelData ? ghostPixelData.length : 0;
 
       if (totalPixelsInTemplate === 0) {
@@ -1578,6 +1868,10 @@
           }
 
           if (result.success) {
+            const energySrc = getTargetEnergySource();
+            if (energySrc && typeof spendLocalEnergy === "function") {
+              spendLocalEnergy(energySrc, chunk.length);
+            }
             sessionPixelsPlaced += chunk.length;
             const estimatedRemaining = pixelsToPlace.length - (i + chunk.length);
 
@@ -1625,7 +1919,8 @@
     placeTransparentGhostPixels: botConfig.placeTransparent,
     placeFreeColors: botConfig.placeFree,
     ignoreColors: withErrorHandling((input, sep = ",") => {
-      const colorList = Array.isArray(input) ? input : input.split(sep);
+      const colorList =
+        input == null ? [] : Array.isArray(input) ? input : input.split(sep);
       ignoredColors = new Set(colorList.map((c) => Color.fromHex(c).val()));
       setGhostPixelData();
     }),
@@ -1638,7 +1933,11 @@
       updateGuiStatus("已停止", "#ff595e", "🔴");
       if (usw.ghostBotGui) usw.ghostBotGui.setRunning(false);
     },
-    reload: () => setGhostPixelData(),
+    reload: () => {
+      serverTileCache.clear();
+      tileTimestamps.clear();
+      setGhostPixelData();
+    },
     config: botConfig,
   };
 
