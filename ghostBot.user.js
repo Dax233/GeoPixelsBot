@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GhostPixel Bot (Dax233's Fork)
 // @namespace    https://github.com/Dax233
-// @version      0.4.4
+// @version      0.4.5
 // @description  A bot to place pixels from the ghost image on https://geopixels.net
 // @description:fr Place les pixels d’une image fantôme sur GeoPixels.
 // @author       Dax233 (Original by nymtuta)

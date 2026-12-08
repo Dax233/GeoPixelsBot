@@ -6,14 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased] (todo)
-- use own calls to the backend to not rely on global variables that may change
 - multi account support
 - multiple pixel ordering strategies
 - auto buy locked colors
 - auto buy upgrades
 - farm mode
-- viewport independence (fix camera centering requirement)
 - visual debugging overlay
+
+## [0.4.5] - 2026-12-08
+### Added
+- **Event Canvas Support:** Added a target canvas selector (`World` / `Event`) with configurable `Event ID` (default `1`, e.g., Christmas event) and full EN/ZH/FR localization. Event placements route to `/PlacePixelsEvent` with the event payload, while event progress checks sync and read from the isolated `eventLayers` tile cache.
+- **Per-Canvas Energy Isolation:** Read current energy and max energy directly from `userData` (World) or `userData.eventEnergy` (Event) via `computeEnergyState`, so bot energy tracking is unaffected by switching tabs in the game UI, and deduct placed batches immediately via `spendLocalEnergy`.
+- **Direct Backend Tile Sync (`/GetPixelsCached`):** Ported and optimized upstream server tile fetching for the World canvas (WebP full tiles + per-tile delta timestamps stored as compact `Uint8ClampedArray` buffers) to remove the viewport-centering limitation, with automatic fallback to `synchronize("full")` + `tileImageCache`.
+
+### Fixed
+- **Hardened `tryRelog()`:** Guarded `usw.tryAutoLogin()` and `GOOGLE_CLIENT_ID` checks so missing/throwing auto-login still falls through to Google Sign-In, and ensured failed `/auth/google` responses resolve cleanly instead of hanging.
+- **Safer `ignoreColors()` & Error Logging:** Handled `undefined`/`null` inputs in `ghostBot.ignoreColors()` and safely logged non-Error exceptions in `withErrorHandling()`.
+- **Canvas Clearing on Tile Reads:** Cleared the offscreen canvas before drawing tile bitmaps in `getTileData()` to avoid stale pixel bleed-through on transparent event tiles.
 
 ## [0.4.4] - 2026-12-08
 ### Added
