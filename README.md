@@ -11,6 +11,9 @@ Unlike the original script, this fork provides a full graphical interface and ad
 - **🖥️ Graphical User Interface (GUI):** No more typing commands in the console! Control everything from a sleek, draggable panel directly on the screen.
 - **🔨 Build Mode:** Automatically places pixels to complete your ghost image. Stops and sends a notification when the artwork is finished.
 - **🛡️ Maintain Mode:** After building, switch to this mode. It monitors your artwork indefinitely and instantly repairs any pixels that get griefed or covered.
+- **🎨 Pixel Ordering & Visual Color Filter:** Choose between Rarest Color First, Outline First, Top-to-Bottom, or Random placement strategies, and visually toggle ignored colors directly from the loaded ghost image palette.
+- **🎄 Event Canvas Support:** Switch between the World canvas and Event canvases (e.g., Christmas Event) with isolated per-canvas energy tracking.
+- **🌐 Multi-Language UI:** Supports Français, English, and 中文 with automatic browser locale detection.
 - **⚙️ Advanced Controls:** Toggle "Place Free Colors", "Transparent Pixels", and "Audio Alerts" directly from the UI.
 - **⚡ Smart Energy Management:** Configurable energy threshold. The bot waits efficiently and acts immediately when energy is ready. Includes API rate-limit protection.
 - **🌙 Background Running:** Optimized to run in background tabs without throttling, perfect for AFK farming.
@@ -25,14 +28,17 @@ Unlike the original script, this fork provides a full graphical interface and ad
 - [x] **Energy Optimization:** Smart waiting logic with throttling and API backoff mechanisms.
 - [x] **Non-blocking Notifications:** Replaced annoying alerts with smooth toast notifications.
 - [x] **Background Execution:** Works even when the tab is not active.
+- [x] **Viewport Independence (World Canvas):** Direct `/GetPixelsCached` tile sync removes the camera-centering limitation on the World canvas.
+- [x] **Event Canvas & Isolated Energy:** Switch between World and Event canvases with independent energy tracking.
+- [x] **Pixel Ordering Strategies:** Support for Rarest Color First, Outline First, Top-to-Bottom, and Random placement orders.
+- [x] **Visual Ignored Colors Palette:** Scan colors from the loaded ghost image and toggle ignored colors directly in the GUI (persisted across reloads).
+- [x] **Multi-Language Localization:** Full Français / English / 中文 UI support.
 
 ### 🗺️ Roadmap (Planned)
 We are actively working on the following features. Feel free to contribute!
 
-- [ ] **Advanced GUI Settings:**
-    - Manage "Ignored Colors" list visually.
-- [ ] **Multi-Account Support:** Quickly switch between different user tokens/accounts for managing multiple bots.
-- [ ] **Viewport Independence:** (Original Author's Plan) Fix the limitation where the camera must be centered on the ghost image.
+- [ ] **Event Canvas Viewport Independence:** Support direct backend tile fetching for Event canvases without requiring camera centering.
+- [ ] **Nearest-Neighbor Ordering:** Add a spatial nearest-neighbor placement strategy for continuous region filling.
 
 ## 📥 Installation
 

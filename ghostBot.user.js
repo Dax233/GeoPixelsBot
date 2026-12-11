@@ -82,6 +82,66 @@
         "zh": "活动画布对应的 EventId（圣诞活动为 1）",
         "fr": "EventId du canevas événement (1 pour Noël)"
     },
+    "orderStrategy": {
+        "en": "Pixel Order:",
+        "zh": "绘制顺序：",
+        "fr": "Ordre de placement :"
+    },
+    "orderColorFreq": {
+        "en": "🎨 Rarest Color First",
+        "zh": "🎨 按颜色从少到多",
+        "fr": "🎨 Couleurs rares d’abord"
+    },
+    "orderOutline": {
+        "en": "✏️ Outline First",
+        "zh": "✏️ 轮廓边缘优先",
+        "fr": "✏️ Contours d’abord"
+    },
+    "orderTopToBottom": {
+        "en": "⬇️ Top to Bottom",
+        "zh": "⬇️ 从上到下逐行",
+        "fr": "⬇️ De haut en bas"
+    },
+    "orderRandom": {
+        "en": "🎲 Random",
+        "zh": "🎲 随机分散",
+        "fr": "🎲 Aléatoire"
+    },
+    "ignoredColors": {
+        "en": "Ignored Colors:",
+        "zh": "忽略颜色：",
+        "fr": "Couleurs ignorées :"
+    },
+    "refreshColors": {
+        "en": "Scan colors from ghost image",
+        "zh": "从 Ghost 图扫描颜色",
+        "fr": "Analyser les couleurs de l’image fantôme"
+    },
+    "clearIgnored": {
+        "en": "Clear all ignored colors",
+        "zh": "清空所有忽略颜色",
+        "fr": "Effacer toutes les couleurs ignorées"
+    },
+    "noGhostColors": {
+        "en": "Load a ghost image, then click 🔄 to pick colors",
+        "zh": "加载 Ghost 图后点 🔄 即可勾选忽略颜色",
+        "fr": "Chargez une image fantôme puis cliquez sur 🔄"
+    },
+    "tabControl": {
+        "en": "Control",
+        "zh": "控制",
+        "fr": "Contrôle"
+    },
+    "tabColors": {
+        "en": "Colors",
+        "zh": "颜色",
+        "fr": "Couleurs"
+    },
+    "tabSettings": {
+        "en": "Settings",
+        "zh": "设置",
+        "fr": "Réglages"
+    },
     "build": {
         "en": "🔨 Build Mode",
         "zh": "🔨 建造",
@@ -494,6 +554,8 @@
       panel.querySelector("#stats-eta").innerText = t("etaIdle");
     }
     if (usw.ghostBotGui) usw.ghostBotGui.updateFixCount(lastFixCount);
+    if (usw.ghostBotGui && usw.ghostBotGui.refreshPalette)
+      usw.ghostBotGui.refreshPalette();
     document.querySelectorAll(".gb-notification[data-gb-message]").forEach((el) => {
       el.innerText = translateMessage(el.dataset.gbMessage);
     });
@@ -518,6 +580,8 @@
     mode: "build",
     canvasMode: "world",
     eventId: 1,
+    orderStrategy: "colorFreq",
+    ignoredColors: [],
     placeTransparent: false,
     placeFree: true,
     audioAlert: false,
@@ -654,6 +718,28 @@
     "#00000000",
   ].map((c) => Color.fromHex(c));
   const freeColorSet = new Set(FREE_COLORS.map((c) => c.val()));
+
+  const syncIgnoredColorsFromConfig = () => {
+    const list = Array.isArray(botConfig.ignoredColors)
+      ? botConfig.ignoredColors
+      : [];
+    const next = new Set();
+    const normalized = [];
+    for (const raw of list) {
+      if (typeof raw !== "string" || !raw.trim()) continue;
+      try {
+        const c = Color.fromHex(raw.trim());
+        const hex = c.hex();
+        if (!next.has(c.val())) {
+          next.add(c.val());
+          normalized.push(hex);
+        }
+      } catch (_) {}
+    }
+    ignoredColors = next;
+    botConfig.ignoredColors = normalized;
+  };
+  syncIgnoredColorsFromConfig();
 
   const withErrorHandling = (asyncFn) => {
     return async function (...args) {
@@ -857,15 +943,24 @@
     #ghostBot-gui-panel.gb-minimized .gb-header { margin-bottom: 0; border-bottom: none; padding-bottom: 0; }
 
     .gb-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #555; padding-bottom:8px; cursor: move; user-select: none; }
-    .gb-window-ctrls { display:flex; align-items:center; gap: 12px; }
-    .gb-min-btn, .gb-close { cursor:pointer; color:#888; font-weight:bold; font-size: 14px; }
-    .gb-min-btn:hover, .gb-close:hover { color: #fff; }
+    .gb-window-ctrls { display:flex; align-items:center; gap: 4px; }
+    .gb-min-btn, .gb-close { width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; border-radius:4px; cursor:pointer; color:#9aa0b4; transition:background 0.15s, color 0.15s; }
+    .gb-min-btn:hover { color: #fff; background: rgba(255,255,255,0.12); }
+    .gb-close:hover { color: #fff; background: rgba(255,89,94,0.28); }
     .gb-title { margin:0; font-size:16px; color:#a8d0dc; font-weight:bold; }
     .gb-ver { font-size:10px; color:#666; }
 
-    #ghost-status-line { margin-bottom:12px; font-size:14px; font-weight:bold; color:#ff595e; display:flex; align-items:center; gap:5px; }
-    .gb-controls { display:flex; flex-direction:column; gap:10px; margin-bottom:10px; }
-    .gb-ctrl-row { display:flex; flex-direction:column; gap: 5px; }
+    #ghost-status-line { margin-bottom:10px; font-size:13px; font-weight:bold; color:#ff595e; display:flex; align-items:center; gap:5px; }
+    .gb-tabs { display:flex; gap:3px; background:#14141c; border:1px solid #353545; border-radius:6px; padding:3px; margin-bottom:10px; }
+    .gb-tab-btn { flex:1; border:none; background:transparent; color:#9aa0b4; padding:5px 6px; border-radius:4px; cursor:pointer; font-size:12px; font-weight:600; transition:background 0.15s, color 0.15s; }
+    .gb-tab-btn:hover { color:#fff; background:rgba(255,255,255,0.06); }
+    .gb-tab-btn.gb-active { background:#1982c4; color:#fff; }
+    .gb-tab-pane { display:none; }
+    .gb-tab-pane.gb-active { display:block; }
+
+    .gb-controls { display:flex; flex-direction:column; gap:8px; margin-bottom:10px; }
+    .gb-ctrl-row { display:flex; flex-direction:column; gap: 4px; }
+    .gb-ctrl-inline { flex-direction:row; align-items:center; justify-content:space-between; gap:8px; }
     .gb-label-row { display:flex; justify-content:space-between; align-items:center; }
     .gb-label { color:#ccc; font-size: 12px; }
     .gb-refresh-btn { cursor: pointer; font-size: 14px; color: #888; transition: transform 0.3s ease; }
@@ -873,11 +968,27 @@
     .gb-input { width:100%; background:#333; color:white; border:1px solid #555; border-radius:4px; padding:4px; box-sizing:border-box; }
     .gb-input-group { display: flex; gap: 6px; align-items: center; width: 100%; }
     .gb-slider { flex: 1; cursor: pointer; height: 6px; accent-color: #1982c4; }
-    .gb-num-small { width: 50px; text-align: center; font-family: monospace; }
+    .gb-num-small { width: 56px; text-align: center; font-family: monospace; }
 
     .gb-settings { background: #252530; border: 1px solid #3d3d4d; border-radius: 4px; padding: 8px; margin-bottom: 10px; }
     .gb-setting-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .gb-setting-row:last-child { margin-bottom: 0; }
     .gb-checkbox { cursor: pointer; }
+
+    .gb-palette-box { background: #1e1e28; border: 1px solid #3d3d4d; border-radius: 4px; padding: 6px 8px; margin-bottom: 10px; }
+    .gb-palette-actions { display: flex; align-items: center; gap: 8px; }
+    .gb-clear-btn { cursor: pointer; color: #888; font-weight: bold; font-size: 13px; }
+    .gb-clear-btn:hover { color: #ff595e; }
+    .gb-palette-grid { display: flex; flex-wrap: wrap; gap: 5px; max-height: 148px; overflow-y: auto; margin-top: 6px; padding: 2px; scrollbar-width: thin; scrollbar-color: #555 #1e1e28; }
+    .gb-palette-grid::-webkit-scrollbar { width: 6px; }
+    .gb-palette-grid::-webkit-scrollbar-track { background: #1e1e28; border-radius: 3px; }
+    .gb-palette-grid::-webkit-scrollbar-thumb { background: #555; border-radius: 3px; }
+    .gb-palette-grid::-webkit-scrollbar-thumb:hover { background: #777; }
+    .gb-swatch { width: 20px; height: 20px; padding: 0; border-radius: 3px; border: 1px solid rgba(255,255,255,0.28); cursor: pointer; position: relative; box-sizing: border-box; transition: transform 0.12s, opacity 0.12s; }
+    .gb-swatch:hover { transform: scale(1.15); z-index: 1; }
+    .gb-swatch.gb-ignored { opacity: 0.35; border: 2px solid #ff595e; }
+    .gb-swatch.gb-ignored::after { content: "✕"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: bold; color: #ff595e; text-shadow: 0 0 2px #000; }
+    .gb-palette-empty { font-size: 11px; color: #888; }
 
     .gb-stats { background:#1a1a24; padding:10px; border-radius:6px; border:1px solid #444; margin-bottom:12px; }
     .gb-row-between { display:flex; justify-content:space-between; }
@@ -904,12 +1015,16 @@
     @keyframes gb-slide-up { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
   `;
 
+  const ICON_MINIMIZE = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="2" y1="6" x2="10" y2="6"/></svg>`;
+  const ICON_RESTORE = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2"/></svg>`;
+  const ICON_CLOSE = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>`;
+
   const GUI_HTML = `
     <div class="gb-header">
       <h3 class="gb-title">👻 GhostPixel Bot <span class="gb-ver" id="gb-version"></span></h3>
       <div class="gb-window-ctrls">
-        <span class="gb-min-btn" data-gb-title="minimize" title="${t("minimize")}" aria-label="${t("minimize")}">_</span>
-        <span class="gb-close" data-gb-title="hide" title="${t("hide")}" aria-label="${t("hide")}">✕</span>
+        <span class="gb-min-btn" data-gb-title="minimize" title="${t("minimize")}" aria-label="${t("minimize")}">${ICON_MINIMIZE}</span>
+        <span class="gb-close" data-gb-title="hide" title="${t("hide")}" aria-label="${t("hide")}">${ICON_CLOSE}</span>
       </div>
     </div>
     <div class="gb-content">
@@ -917,46 +1032,66 @@
           <span id="gb-status-icon">🔴</span>
           <span id="gb-status-text" data-gb-i18n="initialStatus">${t("initialStatus")}</span>
         </div>
-        <div class="gb-controls">
-          <div class="gb-ctrl-row">
-            <label for="bot-language-select" class="gb-label" data-gb-i18n="language">${t("language")}</label>
-            <select id="bot-language-select" class="gb-input">
-              <option value="fr" lang="fr">Français</option>
-              <option value="en" lang="en">English</option>
-              <option value="zh" lang="zh">中文</option>
-            </select>
-          </div>
-          <div class="gb-ctrl-row">
-            <label for="bot-mode-select" class="gb-label" data-gb-i18n="mode">${t("mode")}</label>
-            <select id="bot-mode-select" class="gb-input">
-              <option value="build" data-gb-i18n="build">${t("build")}</option>
-              <option value="maintain" data-gb-i18n="maintain">${t("maintain")}</option>
-            </select>
-          </div>
-          <div class="gb-ctrl-row">
-            <label for="bot-canvas-select" class="gb-label" data-gb-i18n="canvas">${t("canvas")}</label>
-            <select id="bot-canvas-select" class="gb-input">
-              <option value="world" data-gb-i18n="canvasWorld">${t("canvasWorld")}</option>
-              <option value="event" data-gb-i18n="canvasEvent">${t("canvasEvent")}</option>
-            </select>
-          </div>
-          <div class="gb-ctrl-row" id="event-id-row" style="display:none">
-            <label for="event-id-input" class="gb-label" data-gb-i18n="eventId">${t("eventId")}</label>
-            <input id="event-id-input" type="number" min="1" step="1" class="gb-input" data-gb-title="eventIdHelp" title="${t("eventIdHelp")}" aria-label="${t("eventIdHelp")}">
-          </div>
-          <div class="gb-ctrl-row">
-            <div class="gb-label-row">
-                 <label for="energy-threshold-input" class="gb-label" data-gb-i18n="threshold">${t("threshold")}</label>
-                 <span id="btn-refresh-max" class="gb-refresh-btn" data-gb-title="refreshMax" title="${t("refreshMax")}" aria-label="${t("refreshMax")}">🔄</span>
+        <div class="gb-tabs" role="tablist">
+          <button type="button" class="gb-tab-btn gb-active" data-gb-tab="control" data-gb-i18n="tabControl">${t("tabControl")}</button>
+          <button type="button" class="gb-tab-btn" data-gb-tab="colors" data-gb-i18n="tabColors">${t("tabColors")}</button>
+          <button type="button" class="gb-tab-btn" data-gb-tab="settings" data-gb-i18n="tabSettings">${t("tabSettings")}</button>
+        </div>
+        <div class="gb-tab-pane gb-active" data-gb-pane="control">
+          <div class="gb-controls">
+            <div class="gb-ctrl-row">
+              <label for="bot-mode-select" class="gb-label" data-gb-i18n="mode">${t("mode")}</label>
+              <select id="bot-mode-select" class="gb-input">
+                <option value="build" data-gb-i18n="build">${t("build")}</option>
+                <option value="maintain" data-gb-i18n="maintain">${t("maintain")}</option>
+              </select>
             </div>
-            <div class="gb-input-group">
-                <input id="energy-threshold-slider" type="range" min="1" max="200" class="gb-slider" data-gb-title="dragThreshold" title="${t("dragThreshold")}" aria-label="${t("dragThreshold")}">
-                <input id="energy-threshold-input" type="number" class="gb-input gb-num-small" min="1" max="200" data-gb-title="enterThreshold" title="${t("enterThreshold")}" aria-label="${t("enterThreshold")}">
+            <div class="gb-ctrl-row">
+              <label for="bot-canvas-select" class="gb-label" data-gb-i18n="canvas">${t("canvas")}</label>
+              <select id="bot-canvas-select" class="gb-input">
+                <option value="world" data-gb-i18n="canvasWorld">${t("canvasWorld")}</option>
+                <option value="event" data-gb-i18n="canvasEvent">${t("canvasEvent")}</option>
+              </select>
+            </div>
+            <div class="gb-ctrl-row gb-ctrl-inline" id="event-id-row" style="display:none">
+              <label for="event-id-input" class="gb-label" data-gb-i18n="eventId">${t("eventId")}</label>
+              <input id="event-id-input" type="number" min="1" step="1" class="gb-input gb-num-small" data-gb-title="eventIdHelp" title="${t("eventIdHelp")}" aria-label="${t("eventIdHelp")}">
+            </div>
+            <div class="gb-ctrl-row">
+              <div class="gb-label-row">
+                  <label for="energy-threshold-input" class="gb-label" data-gb-i18n="threshold">${t("threshold")}</label>
+                  <span id="btn-refresh-max" class="gb-refresh-btn" data-gb-title="refreshMax" title="${t("refreshMax")}" aria-label="${t("refreshMax")}">🔄</span>
+              </div>
+              <div class="gb-input-group">
+                  <input id="energy-threshold-slider" type="range" min="1" max="200" class="gb-slider" data-gb-title="dragThreshold" title="${t("dragThreshold")}" aria-label="${t("dragThreshold")}">
+                  <input id="energy-threshold-input" type="number" class="gb-input gb-num-small" min="1" max="200" data-gb-title="enterThreshold" title="${t("enterThreshold")}" aria-label="${t("enterThreshold")}">
+              </div>
+            </div>
+          </div>
+          <div class="gb-stats">
+            <div class="gb-row-between gb-progress-meta">
+              <span style="color:#bbb" data-gb-i18n="progress">${t("progress")}</span>
+              <span id="stats-progress-text" style="color:#1982c4; font-weight:bold">0%</span>
+            </div>
+            <div class="gb-progress-track">
+              <div id="stats-progress-bar"></div>
+            </div>
+            <div id="stats-eta" data-gb-i18n="etaIdle">${t("etaIdle")}</div>
+            <div class="gb-row-between gb-stat-item">
+              <span style="color:#bbb" data-gb-i18n="pixels">${t("pixels")}</span>
+              <span id="stats-pixel-count" class="gb-stat-val">- / -</span>
+            </div>
+            <div id="maintain-stats">
+              <div class="gb-row-between gb-stat-item">
+                <span style="color:#8ac926" data-gb-i18n="repairs">${t("repairs")}</span>
+                <span id="fix-count-display" class="gb-stat-val" style="color:#8ac926; font-weight:bold">0</span>
+              </div>
             </div>
           </div>
         </div>
-        <div class="gb-settings">
-             <div class="gb-setting-row">
+        <div class="gb-tab-pane" data-gb-pane="colors">
+          <div class="gb-settings">
+            <div class="gb-setting-row">
                 <label class="gb-label" for="chk-free-color" data-gb-title="freeHelp" title="${t("freeHelp")}" aria-label="${t("freeHelp")}" data-gb-i18n="free">${t("free")}</label>
                 <input type="checkbox" id="chk-free-color" class="gb-checkbox">
             </div>
@@ -964,28 +1099,42 @@
                 <label class="gb-label" for="chk-transparent" data-gb-title="transparentHelp" title="${t("transparentHelp")}" aria-label="${t("transparentHelp")}" data-gb-i18n="transparent">${t("transparent")}</label>
                 <input type="checkbox" id="chk-transparent" class="gb-checkbox">
             </div>
+          </div>
+          <div class="gb-palette-box">
+            <div class="gb-label-row">
+              <span class="gb-label" data-gb-i18n="ignoredColors">${t("ignoredColors")}</span>
+              <div class="gb-palette-actions">
+                <span id="btn-refresh-colors" class="gb-refresh-btn" data-gb-title="refreshColors" title="${t("refreshColors")}" aria-label="${t("refreshColors")}">🔄</span>
+                <span id="btn-clear-ignored" class="gb-clear-btn" data-gb-title="clearIgnored" title="${t("clearIgnored")}" aria-label="${t("clearIgnored")}">✕</span>
+              </div>
+            </div>
+            <div id="gb-ignored-colors-grid" class="gb-palette-grid"></div>
+          </div>
+        </div>
+        <div class="gb-tab-pane" data-gb-pane="settings">
+          <div class="gb-controls">
+            <div class="gb-ctrl-row">
+              <label for="bot-language-select" class="gb-label" data-gb-i18n="language">${t("language")}</label>
+              <select id="bot-language-select" class="gb-input">
+                <option value="fr" lang="fr">Français</option>
+                <option value="en" lang="en">English</option>
+                <option value="zh" lang="zh">中文</option>
+              </select>
+            </div>
+            <div class="gb-ctrl-row">
+              <label for="bot-order-select" class="gb-label" data-gb-i18n="orderStrategy">${t("orderStrategy")}</label>
+              <select id="bot-order-select" class="gb-input">
+                <option value="colorFreq" data-gb-i18n="orderColorFreq">${t("orderColorFreq")}</option>
+                <option value="outline" data-gb-i18n="orderOutline">${t("orderOutline")}</option>
+                <option value="topToBottom" data-gb-i18n="orderTopToBottom">${t("orderTopToBottom")}</option>
+                <option value="random" data-gb-i18n="orderRandom">${t("orderRandom")}</option>
+              </select>
+            </div>
+          </div>
+          <div class="gb-settings">
             <div class="gb-setting-row">
                 <label class="gb-label" for="chk-audio" data-gb-title="audioHelp" title="${t("audioHelp")}" aria-label="${t("audioHelp")}" data-gb-i18n="audio">${t("audio")}</label>
                 <input type="checkbox" id="chk-audio" class="gb-checkbox">
-            </div>
-        </div>
-        <div class="gb-stats">
-          <div class="gb-row-between gb-progress-meta">
-            <span style="color:#bbb" data-gb-i18n="progress">${t("progress")}</span>
-            <span id="stats-progress-text" style="color:#1982c4; font-weight:bold">0%</span>
-          </div>
-          <div class="gb-progress-track">
-            <div id="stats-progress-bar"></div>
-          </div>
-          <div id="stats-eta" data-gb-i18n="etaIdle">${t("etaIdle")}</div>
-          <div class="gb-row-between gb-stat-item">
-            <span style="color:#bbb" data-gb-i18n="pixels">${t("pixels")}</span>
-            <span id="stats-pixel-count" class="gb-stat-val">- / -</span>
-          </div>
-          <div id="maintain-stats">
-            <div class="gb-row-between gb-stat-item">
-              <span style="color:#8ac926" data-gb-i18n="repairs">${t("repairs")}</span>
-              <span id="fix-count-display" class="gb-stat-val" style="color:#8ac926; font-weight:bold">0</span>
             </div>
           </div>
         </div>
@@ -1002,32 +1151,33 @@
     style.textContent = GUI_STYLES;
     document.head.appendChild(style);
 
-    // Launcher polling with timeout/max attempts
+    const mount = (controlsLeft) => {
+      createLauncherButton(controlsLeft);
+      createPanel(); // Prepare panel but keep hidden
+      applyConfigToBot(); // Apply config once bot/ui is ready
+    };
+
+    const existing = document.getElementById("controls-left");
+    if (existing) {
+      mount(existing);
+      return;
+    }
+
+    // Wait only for #controls-left to appear (do NOT block on usw.maxEnergy/usw.Colors,
+    // which are page lexical let/const globals and never exist on unsafeWindow).
     let attempts = 0;
-    const MAX_ATTEMPTS = 60;
+    const MAX_ATTEMPTS = 120;
     const checkControls = setInterval(() => {
       const controlsLeft = document.getElementById("controls-left");
-      // 确保网页的核心变量已加载，防止脚本过早抓取到 undefined
-      const isGameReady = typeof usw.maxEnergy !== "undefined" && typeof usw.Colors !== "undefined";
-
-      if (controlsLeft && isGameReady) {
+      if (controlsLeft) {
         clearInterval(checkControls);
-        createLauncherButton(controlsLeft);
-        createPanel(); // Prepare panel but keep hidden
-        applyConfigToBot(); // Apply config once bot/ui is ready
-      } else if (++attempts > MAX_ATTEMPTS) {
-        if (controlsLeft) {
-          clearInterval(checkControls);
-          createLauncherButton(controlsLeft);
-          createPanel();
-          applyConfigToBot();
-        } else {
-          clearInterval(checkControls);
-          log(
-            LOG_LEVELS.warn,
-            "Could not find #controls-left after 60s. Launcher not injected."
-          );
-        }
+        mount(controlsLeft);
+      } else if (++attempts >= MAX_ATTEMPTS) {
+        clearInterval(checkControls);
+        log(
+          LOG_LEVELS.warn,
+          "Could not find #controls-left after 60s. Launcher not injected."
+        );
       }
     }, 500);
   };
@@ -1043,9 +1193,11 @@
       if (panel) {
         panel.classList.add("gb-visible");
         btn.style.display = "none";
-        // Trigger max energy update when opening, ensuring data is loaded
+        // Trigger max energy & palette update when opening, ensuring data is loaded
         if (usw.ghostBotGui && usw.ghostBotGui.refreshMax)
           usw.ghostBotGui.refreshMax();
+        if (usw.ghostBotGui && usw.ghostBotGui.refreshPalette)
+          usw.ghostBotGui.refreshPalette();
       }
     };
     parent.appendChild(btn);
@@ -1106,6 +1258,7 @@
     const canvasSelect = panel.querySelector("#bot-canvas-select");
     const eventIdRow = panel.querySelector("#event-id-row");
     const eventIdInput = panel.querySelector("#event-id-input");
+    const orderSelect = panel.querySelector("#bot-order-select");
     const chkFree = panel.querySelector("#chk-free-color");
     const chkTrans = panel.querySelector("#chk-transparent");
     const chkAudio = panel.querySelector("#chk-audio");
@@ -1120,17 +1273,61 @@
     const minBtn = panel.querySelector(".gb-min-btn");
     minBtn.addEventListener("click", () => {
       panel.classList.toggle("gb-minimized");
-      minBtn.innerText = panel.classList.contains("gb-minimized") ? "□" : "_";
+      minBtn.innerHTML = panel.classList.contains("gb-minimized")
+        ? ICON_RESTORE
+        : ICON_MINIMIZE;
     });
 
     // Inputs
     panel.addEventListener("click", (e) => {
+      const tabBtn = e.target.closest ? e.target.closest(".gb-tab-btn") : null;
+      if (tabBtn && tabBtn.dataset.gbTab) {
+        const targetTab = tabBtn.dataset.gbTab;
+        panel.querySelectorAll(".gb-tab-btn").forEach((b) => {
+          b.classList.toggle("gb-active", b.dataset.gbTab === targetTab);
+        });
+        panel.querySelectorAll(".gb-tab-pane").forEach((p) => {
+          p.classList.toggle("gb-active", p.dataset.gbPane === targetTab);
+        });
+        if (targetTab === "colors" && usw.ghostBotGui?.refreshPalette) {
+          usw.ghostBotGui.refreshPalette();
+        }
+        return;
+      }
       if (e.target.id === "btn-start") if (usw.ghostBot) usw.ghostBot.start();
       if (e.target.id === "btn-stop") if (usw.ghostBot) usw.ghostBot.stop();
       if (e.target.id === "btn-refresh-max") {
         if (usw.ghostBotGui) usw.ghostBotGui.refreshMax(true);
         e.target.style.transform = "rotate(360deg)";
         setTimeout(() => (e.target.style.transform = "rotate(0deg)"), 500);
+      }
+      if (e.target.id === "btn-refresh-colors") {
+        if (usw.ghostBotGui && usw.ghostBotGui.refreshPalette)
+          usw.ghostBotGui.refreshPalette();
+        e.target.style.transform = "rotate(360deg)";
+        setTimeout(() => (e.target.style.transform = "rotate(0deg)"), 500);
+      }
+      if (e.target.id === "btn-clear-ignored") {
+        updateConfig("ignoredColors", []);
+        syncIgnoredColorsFromConfig();
+        setGhostPixelData();
+        if (usw.ghostBotGui && usw.ghostBotGui.refreshPalette)
+          usw.ghostBotGui.refreshPalette();
+      }
+      const swatch = e.target.closest ? e.target.closest(".gb-swatch") : null;
+      if (swatch && swatch.dataset.hex) {
+        const hex = swatch.dataset.hex;
+        const current = Array.isArray(botConfig.ignoredColors)
+          ? [...botConfig.ignoredColors]
+          : [];
+        const idx = current.indexOf(hex);
+        if (idx >= 0) current.splice(idx, 1);
+        else current.push(hex);
+        updateConfig("ignoredColors", current);
+        syncIgnoredColorsFromConfig();
+        setGhostPixelData();
+        if (usw.ghostBotGui && usw.ghostBotGui.refreshPalette)
+          usw.ghostBotGui.refreshPalette();
       }
     });
 
@@ -1155,6 +1352,9 @@
         e.target.value = parsed;
         updateConfig("eventId", parsed);
         if (usw.ghostBotGui) usw.ghostBotGui.refreshMax(true);
+      }
+      if (e.target.id === "bot-order-select") {
+        updateConfig("orderStrategy", e.target.value);
       }
       if (e.target.id === "chk-free-color") {
         updateConfig("placeFree", e.target.checked);
@@ -1198,6 +1398,7 @@
     if (eventIdRow)
       eventIdRow.style.display =
         botConfig.canvasMode === "event" ? "flex" : "none";
+    if (orderSelect) orderSelect.value = botConfig.orderStrategy || "colorFreq";
     if (chkFree) chkFree.checked = botConfig.placeFree;
     if (chkTrans) chkTrans.checked = botConfig.placeTransparent;
     if (chkAudio) chkAudio.checked = botConfig.audioAlert;
@@ -1276,9 +1477,60 @@
     const statsPixelCount = panel.querySelector("#stats-pixel-count");
     const statsEta = panel.querySelector("#stats-eta");
 
+    const renderIgnoredColorsPalette = () => {
+      const grid = panel.querySelector("#gb-ignored-colors-grid");
+      if (!grid) return;
+
+      const colorCounts = new Map();
+      const imageData = getGhostImageData();
+      if (imageData && Array.isArray(imageData.data)) {
+        for (const d of imageData.data) {
+          if (!botConfig.placeTransparent && d.color.a === 0) continue;
+          const val = d.color.val();
+          const prev = colorCounts.get(val);
+          if (prev) prev.count++;
+          else colorCounts.set(val, { color: d.color, hex: d.color.hex(), count: 1 });
+        }
+      }
+      // Include persisted ignored colors even when ghost image is not loaded yet
+      for (const hex of botConfig.ignoredColors || []) {
+        try {
+          const c = Color.fromHex(hex);
+          if (!colorCounts.has(c.val())) {
+            colorCounts.set(c.val(), { color: c, hex: c.hex(), count: 0 });
+          }
+        } catch (_) {}
+      }
+
+      const entries = Array.from(colorCounts.values()).sort(
+        (a, b) => b.count - a.count
+      );
+      grid.innerHTML = "";
+      if (entries.length === 0) {
+        const hint = document.createElement("span");
+        hint.className = "gb-palette-empty";
+        hint.textContent = t("noGhostColors");
+        grid.appendChild(hint);
+        return;
+      }
+      for (const item of entries) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const isIgnored = ignoredColors.has(item.color.val());
+        btn.className = isIgnored ? "gb-swatch gb-ignored" : "gb-swatch";
+        btn.dataset.hex = item.hex;
+        btn.style.background = `rgba(${item.color.r},${item.color.g},${item.color.b},${(item.color.a / 255).toFixed(2)})`;
+        const shortHex = item.hex.slice(0, 7).toUpperCase();
+        btn.title = item.count > 0 ? `${shortHex} (${formatNumber(item.count)})` : shortHex;
+        btn.setAttribute("aria-label", btn.title);
+        grid.appendChild(btn);
+      }
+    };
+
     usw.ghostBotGui = {
       setRunning: updateGuiState, // Renamed to reflect visual-only nature
       refreshMax: updateMaxEnergyLimit,
+      refreshPalette: renderIgnoredColorsPalette,
       updateFixCount: (count) => {
         lastFixCount = count;
         if (fixCountDisplay) fixCountDisplay.innerText = formatNumber(count);
@@ -1392,11 +1644,48 @@
   };
 
   const orderGhostPixels = (pixels) => {
+    const strategy = botConfig.orderStrategy || "colorFreq";
+    if (strategy === "topToBottom") {
+      return pixels.sort(
+        (a, b) =>
+          b.gridCoord.y - a.gridCoord.y || a.gridCoord.x - b.gridCoord.x
+      );
+    }
+    if (strategy === "random") {
+      for (let i = pixels.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pixels[i], pixels[j]] = [pixels[j], pixels[i]];
+      }
+      return pixels;
+    }
     const freqMap = new Map();
-    pixels.forEach((pixel) => {
+    for (const pixel of pixels) {
       const val = pixel.color.val();
       freqMap.set(val, (freqMap.get(val) || 0) + 1);
-    });
+    }
+    if (strategy === "outline") {
+      const coordSet = new Set();
+      for (const p of ghostPixelData || pixels) {
+        coordSet.add(`${p.gridCoord.x},${p.gridCoord.y}`);
+      }
+      const edgeSet = new Set();
+      for (const p of pixels) {
+        const { x, y } = p.gridCoord;
+        if (
+          !coordSet.has(`${x + 1},${y}`) ||
+          !coordSet.has(`${x - 1},${y}`) ||
+          !coordSet.has(`${x},${y + 1}`) ||
+          !coordSet.has(`${x},${y - 1}`)
+        ) {
+          edgeSet.add(p);
+        }
+      }
+      return pixels.sort((a, b) => {
+        const edgeDiff = (edgeSet.has(b) ? 1 : 0) - (edgeSet.has(a) ? 1 : 0);
+        if (edgeDiff !== 0) return edgeDiff;
+        return freqMap.get(a.color.val()) - freqMap.get(b.color.val());
+      });
+    }
     return pixels.sort(
       (a, b) => freqMap.get(a.color.val()) - freqMap.get(b.color.val())
     );
@@ -1715,6 +2004,10 @@
         }
       }
 
+      if (lastPixels.length === 0) {
+        return { currentEnergy, pixelsToPlace: [] }; // Completed
+      }
+
       const { shouldAct, target } = evaluateAction({
         mode: botConfig.mode,
         currentEnergy,
@@ -1730,7 +2023,7 @@
       // UI Status Update (Waiting...)
       const spinner = ["|", "/", "-", "\\"][throttleCounter % 4];
       updateGuiStatus(
-        `充能中... ${spinner} (${currentEnergy}/${target}) [Req: ${botConfig.energyThreshold}]`,
+        `充能中... ${spinner} (${currentEnergy}/${safeMaxEnergy}) [Req: ${target}]`,
         "#1982c4",
         "⏳"
       );
@@ -1921,8 +2214,15 @@
     ignoreColors: withErrorHandling((input, sep = ",") => {
       const colorList =
         input == null ? [] : Array.isArray(input) ? input : input.split(sep);
-      ignoredColors = new Set(colorList.map((c) => Color.fromHex(c).val()));
+      const hexList = colorList
+        .map((c) => String(c).trim())
+        .filter(Boolean)
+        .map((c) => Color.fromHex(c).hex());
+      updateConfig("ignoredColors", hexList);
+      syncIgnoredColorsFromConfig();
       setGhostPixelData();
+      if (usw.ghostBotGui && usw.ghostBotGui.refreshPalette)
+        usw.ghostBotGui.refreshPalette();
     }),
     start: startGhostBot,
     stop: () => {
