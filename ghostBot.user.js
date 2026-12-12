@@ -1810,7 +1810,7 @@
   };
 
   const getPixelsToPlace = async () => {
-    if (!ghostPixelData) setGhostPixelData();
+    if (!ghostPixelData || ghostPixelData.length === 0) setGhostPixelData();
     if (!ghostPixelData || ghostPixelData.length === 0) return [];
 
     // Event canvas mode: read from the event layer's tile cache (separate from World)
@@ -2062,6 +2062,9 @@
       LOG_LEVELS.info,
       `Starting Ghost Bot in [${botConfig.mode.toUpperCase()}] mode...`
     );
+
+    // Refresh ghost pixel data on start so newly loaded or changed ghost images are always picked up
+    setGhostPixelData();
 
     // Master switch ON
     isRunning = true;
