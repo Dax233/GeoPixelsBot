@@ -87,6 +87,11 @@
         "zh": "绘制顺序：",
         "fr": "Ordre de placement :"
     },
+    "orderSmart": {
+        "en": "🧠 Smart Co-op",
+        "zh": "🧠 智能协作",
+        "fr": "🧠 Coopération intelligente"
+    },
     "orderColorFreq": {
         "en": "🎨 Rarest Color First",
         "zh": "🎨 按颜色从少到多",
@@ -586,7 +591,7 @@
     mode: "build",
     canvasMode: "world",
     eventId: 1,
-    orderStrategy: "colorFreq",
+    orderStrategy: "smart",
     ignoredColors: [],
     placeTransparent: false,
     placeFree: true,
@@ -1130,6 +1135,7 @@
             <div class="gb-ctrl-row">
               <label for="bot-order-select" class="gb-label" data-gb-i18n="orderStrategy">${t("orderStrategy")}</label>
               <select id="bot-order-select" class="gb-input">
+                <option value="smart" data-gb-i18n="orderSmart">${t("orderSmart")}</option>
                 <option value="colorFreq" data-gb-i18n="orderColorFreq">${t("orderColorFreq")}</option>
                 <option value="outline" data-gb-i18n="orderOutline">${t("orderOutline")}</option>
                 <option value="topToBottom" data-gb-i18n="orderTopToBottom">${t("orderTopToBottom")}</option>
@@ -1404,7 +1410,7 @@
     if (eventIdRow)
       eventIdRow.style.display =
         botConfig.canvasMode === "event" ? "flex" : "none";
-    if (orderSelect) orderSelect.value = botConfig.orderStrategy || "colorFreq";
+    if (orderSelect) orderSelect.value = botConfig.orderStrategy || "smart";
     if (chkFree) chkFree.checked = botConfig.placeFree;
     if (chkTrans) chkTrans.checked = botConfig.placeTransparent;
     if (chkAudio) chkAudio.checked = botConfig.audioAlert;
@@ -1649,8 +1655,200 @@
     );
   };
 
+  // Smart Co-op precomputation:
+  // Phase 1: 2-ring inner border + deepest-interior center cross for large blocks
+  // Phase 2: small/fine detail pixels (rarest color first)
+  // Phase 3: remaining large-block interiors via connected BFS wave from a corner
+  // Because getPixelsToPlace() re-checks the live canvas every cycle and sorts by
+  // smartRank, any damaged Phase 1/2 pixels are automatically prioritized for repair.
+  const computeSmartRanks = (pixels) => {
+    const n = pixels.length;
+    if (n === 0) return;
+
+    const LARGE_BLOCK_MIN_AREA = 100;
+    const LARGE_BLOCK_MIN_DIST = 4;
+    const BORDER_RINGS = 2;
+
+    const coordToIdx = new Map();
+    for (let i = 0; i < n; i++) {
+      coordToIdx.set(`${pixels[i].gridCoord.x},${pixels[i].gridCoord.y}`, i);
+    }
+
+    const visited = new Uint8Array(n);
+    const largeBlocks = [];
+    const detailIndices = [];
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+
+    // 1. Find 4-connected same-color components
+    for (let i = 0; i < n; i++) {
+      if (visited[i]) continue;
+      const colorVal = pixels[i].color.val();
+      const comp = [i];
+      visited[i] = 1;
+      for (let head = 0; head < comp.length; head++) {
+        const cur = comp[head];
+        const { x, y } = pixels[cur].gridCoord;
+        for (const [dx, dy] of dirs) {
+          const nb = coordToIdx.get(`${x + dx},${y + dy}`);
+          if (nb !== undefined && !visited[nb] && pixels[nb].color.val() === colorVal) {
+            visited[nb] = 1;
+            comp.push(nb);
+          }
+        }
+      }
+
+      if (comp.length < LARGE_BLOCK_MIN_AREA) {
+        for (const idx of comp) detailIndices.push(idx);
+        continue;
+      }
+
+      // 2. Multi-source BFS distance transform from component boundary
+      const compSet = new Set(comp);
+      const dist = new Map();
+      const queue = [];
+      for (const idx of comp) {
+        const { x, y } = pixels[idx].gridCoord;
+        let isBoundary = false;
+        for (const [dx, dy] of dirs) {
+          const nb = coordToIdx.get(`${x + dx},${y + dy}`);
+          if (nb === undefined || !compSet.has(nb)) {
+            isBoundary = true;
+            break;
+          }
+        }
+        if (isBoundary) {
+          dist.set(idx, 1);
+          queue.push(idx);
+        }
+      }
+
+      let maxDist = 1;
+      let centerIdx = comp[0];
+      for (let head = 0; head < queue.length; head++) {
+        const cur = queue[head];
+        const d = dist.get(cur);
+        if (d > maxDist) {
+          maxDist = d;
+          centerIdx = cur;
+        }
+        const { x, y } = pixels[cur].gridCoord;
+        for (const [dx, dy] of dirs) {
+          const nb = coordToIdx.get(`${x + dx},${y + dy}`);
+          if (nb !== undefined && compSet.has(nb) && !dist.has(nb)) {
+            dist.set(nb, d + 1);
+            queue.push(nb);
+          }
+        }
+      }
+
+      if (maxDist < LARGE_BLOCK_MIN_DIST) {
+        for (const idx of comp) detailIndices.push(idx);
+        continue;
+      }
+
+      largeBlocks.push({ comp, compSet, dist, maxDist, centerIdx });
+    }
+
+    // Order large blocks from largest to smallest
+    largeBlocks.sort((a, b) => b.comp.length - a.comp.length);
+
+    let rank = 0;
+    const assigned = new Uint8Array(n);
+
+    // Phase 1: 2-ring inner border (ring 1 then ring 2) + center cross
+    for (const block of largeBlocks) {
+      for (let ring = 1; ring <= BORDER_RINGS; ring++) {
+        const ringPixels = [];
+        for (const idx of block.comp) {
+          if (block.dist.get(idx) === ring) ringPixels.push(idx);
+        }
+        ringPixels.sort(
+          (a, b) =>
+            pixels[b].gridCoord.y - pixels[a].gridCoord.y ||
+            pixels[a].gridCoord.x - pixels[b].gridCoord.x
+        );
+        for (const idx of ringPixels) {
+          pixels[idx].smartRank = rank++;
+          assigned[idx] = 1;
+        }
+      }
+
+      const cx = pixels[block.centerIdx].gridCoord.x;
+      const cy = pixels[block.centerIdx].gridCoord.y;
+      const crossRadius = Math.min(3, Math.max(1, block.maxDist - BORDER_RINGS));
+      const crossCoords = [[cx, cy]];
+      for (let d = 1; d <= crossRadius; d++) {
+        crossCoords.push([cx + d, cy], [cx - d, cy], [cx, cy + d], [cx, cy - d]);
+      }
+      for (const [x, y] of crossCoords) {
+        const idx = coordToIdx.get(`${x},${y}`);
+        if (idx !== undefined && block.compSet.has(idx) && !assigned[idx]) {
+          pixels[idx].smartRank = rank++;
+          assigned[idx] = 1;
+        }
+      }
+    }
+
+    // Phase 2: fine details / small blocks (rarest color first)
+    const detailFreq = new Map();
+    for (const idx of detailIndices) {
+      const val = pixels[idx].color.val();
+      detailFreq.set(val, (detailFreq.get(val) || 0) + 1);
+    }
+    detailIndices.sort(
+      (a, b) =>
+        detailFreq.get(pixels[a].color.val()) -
+          detailFreq.get(pixels[b].color.val()) ||
+        pixels[b].gridCoord.y - pixels[a].gridCoord.y ||
+        pixels[a].gridCoord.x - pixels[b].gridCoord.x
+    );
+    for (const idx of detailIndices) {
+      if (!assigned[idx]) {
+        pixels[idx].smartRank = rank++;
+        assigned[idx] = 1;
+      }
+    }
+
+    // Phase 3: remaining large-block interiors via connected BFS wave from top-left corner
+    for (const block of largeBlocks) {
+      const remaining = block.comp.filter((idx) => !assigned[idx]);
+      remaining.sort(
+        (a, b) =>
+          pixels[b].gridCoord.y - pixels[a].gridCoord.y ||
+          pixels[a].gridCoord.x - pixels[b].gridCoord.x
+      );
+      for (const startIdx of remaining) {
+        if (assigned[startIdx]) continue;
+        const bfsQueue = [startIdx];
+        assigned[startIdx] = 1;
+        for (let head = 0; head < bfsQueue.length; head++) {
+          const cur = bfsQueue[head];
+          pixels[cur].smartRank = rank++;
+          const { x, y } = pixels[cur].gridCoord;
+          for (const [dx, dy] of dirs) {
+            const nb = coordToIdx.get(`${x + dx},${y + dy}`);
+            if (nb !== undefined && block.compSet.has(nb) && !assigned[nb]) {
+              assigned[nb] = 1;
+              bfsQueue.push(nb);
+            }
+          }
+        }
+      }
+    }
+  };
+
   const orderGhostPixels = (pixels) => {
-    const strategy = botConfig.orderStrategy || "colorFreq";
+    const strategy = botConfig.orderStrategy || "smart";
+    if (strategy === "smart") {
+      return pixels.sort(
+        (a, b) => (a.smartRank ?? Number.MAX_SAFE_INTEGER) - (b.smartRank ?? Number.MAX_SAFE_INTEGER)
+      );
+    }
     if (strategy === "topToBottom") {
       return pixels.sort(
         (a, b) =>
@@ -1728,6 +1926,7 @@
         const tileY = Math.floor(p.gridCoord.y / TILE_SIZE) * TILE_SIZE;
         return { ...p, tileX, tileY, tileKey: `${tileX},${tileY}` };
       });
+    computeSmartRanks(ghostPixelData);
     log(
       LOG_LEVELS.info,
       `Filtered ghost pixels. Total: ${ghostPixelData.length}`
