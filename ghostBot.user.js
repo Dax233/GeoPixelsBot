@@ -296,6 +296,12 @@
         "source": "等待数据...",
         "fr": "En attente des données…"
     },
+    "noValidData": {
+        "en": "No valid pixel data; please retry later",
+        "zh": "未获取到有效像素数据，请稍后重试",
+        "source": "未获取到有效像素数据，请稍后重试",
+        "fr": "Aucune donnée de pixel valide ; réessayez plus tard"
+    },
     "complete": {
         "en": "Build Complete!",
         "zh": "画作已完成！",
@@ -1810,7 +1816,7 @@
   };
 
   const getPixelsToPlace = async () => {
-    if (!ghostPixelData || ghostPixelData.length === 0) setGhostPixelData();
+    if (!ghostPixelData) setGhostPixelData();
     if (!ghostPixelData || ghostPixelData.length === 0) return [];
 
     // Event canvas mode: read from the event layer's tile cache (separate from World)
@@ -2063,8 +2069,13 @@
       `Starting Ghost Bot in [${botConfig.mode.toUpperCase()}] mode...`
     );
 
-    // Refresh ghost pixel data on start so newly loaded or changed ghost images are always picked up
+    // Refresh ghost pixel data on start only; if empty, notify and stop instead of looping forever
     setGhostPixelData();
+    if (!ghostPixelData || ghostPixelData.length === 0) {
+      log(LOG_LEVELS.warn, "未获取到有效像素数据，请稍后重试");
+      updateGuiStatus("未获取到有效像素数据，请稍后重试", "orange", "⚠️");
+      return;
+    }
 
     // Master switch ON
     isRunning = true;
@@ -2081,10 +2092,10 @@
       const totalPixelsInTemplate = ghostPixelData ? ghostPixelData.length : 0;
 
       if (totalPixelsInTemplate === 0) {
-        log(LOG_LEVELS.warn, "Ghost data empty, retrying...");
-        updateGuiStatus("等待数据...", "yellow", "⚠️");
-        await sleep(1000);
-        continue;
+        log(LOG_LEVELS.warn, "未获取到有效像素数据，请稍后重试");
+        updateGuiStatus("未获取到有效像素数据，请稍后重试", "orange", "⚠️");
+        stopWhileLoop = true;
+        break;
       }
 
       // Initial progress update using new object payload
