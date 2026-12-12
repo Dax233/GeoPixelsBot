@@ -38,7 +38,6 @@ Unlike the original script, this fork provides a full graphical interface and ad
 We are actively working on the following features. Feel free to contribute!
 
 - [ ] **Event Canvas Viewport Independence:** Support direct backend tile fetching for Event canvases without requiring camera centering.
-- [ ] **Nearest-Neighbor Ordering:** Add a spatial nearest-neighbor placement strategy for continuous region filling.
 
 ## 📥 Installation
 
