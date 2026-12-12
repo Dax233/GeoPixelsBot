@@ -55,12 +55,21 @@ Once installed, refresh the GeoPixels game page. You will see the **GhostPixel B
 
 ### The Control Panel
 
-1.  **Load your Ghost:** Make sure your Ghost image is loaded in the game as usual.
-2.  **Select Mode:**
-    * `🔨 Build Mode`: Default. Fills in the missing pixels.
-    * `🛡️ Maintain Mode`: Use this for finished art. It will watch for changes and fix them.
-3.  **Energy Threshold:** Set how much energy to accumulate before placing a batch (Default: 10).
-4.  **Start/Stop:** Click the buttons to control the bot.
+The panel is organized into three compact tabs (**Control**, **Colors**, **Settings**) with the status indicator and **Start / Stop** buttons always visible:
+
+1. **Load your Ghost:** Make sure your Ghost image is loaded in the game as usual.
+2. **Control Tab:**
+   * **Mode:** `🔨 Build Mode` (fills missing pixels and stops on completion) or `🛡️ Maintain Mode` (continuously monitors and repairs griefed pixels).
+   * **Target Canvas:** Switch between `🌍 World Canvas` and `🎄 Event Canvas` (with configurable `Event ID`), each using isolated energy tracking.
+   * **Energy Threshold:** Set how much energy to accumulate before placing a batch (Default: 10).
+   * **Live Stats:** Progress bar, ETA, pixel completion count, and repair count.
+3. **Colors Tab:**
+   * Toggle **Place Free Colors** and **Place Transparent Pixels**.
+   * **Ignored Colors Palette:** Click 🔄 to scan colors from the loaded ghost image, click any swatch to ignore/restore it, or click ✕ to clear all.
+4. **Settings Tab:**
+   * **Language:** Switch between `Français`, `English`, and `中文`.
+   * **Pixel Order:** Choose `🧠 Smart Co-op` (default — marks large blocks with a 2-ring outline & center cross, paints fine details next, then fills large interiors contiguously), `🎨 Rarest Color First`, `✏️ Outline First`, `⬇️ Top to Bottom`, or `🎲 Random`.
+   * **Audio Alerts:** Play a sound when the build is complete.
 
 > **Tip:** You can leave the tab in the background. The bot handles visibility states and will continue working.
 
@@ -73,11 +82,12 @@ While the GUI covers most needs, the internal API is still accessible via the br
 
 ## ⚙️ Configuration
 
-Most settings are now adjustable directly in the GUI:
+All settings are persisted in `localStorage` (`ghostBotConfig_v2`, with language stored separately in `ghostBotLanguage_v1`):
 
-- **Place Transparent Pixels:** (GUI Checkbox)
-- **Place Free Colors:** (GUI Checkbox)
-- **Audio Alert:** (GUI Checkbox) Play a sound when build is complete.
+- **Target Canvas & Event ID:** Choose between World and Event canvases.
+- **Pixel Order Strategy:** `smart` (default), `colorFreq`, `outline`, `topToBottom`, or `random`.
+- **Place Free Colors / Place Transparent Pixels / Ignored Colors:** Visual toggles and color swatch filter in the **Colors** tab.
+- **Audio Alert:** Play a sound when build is complete.
 
 ## 🤝 Contributing
 

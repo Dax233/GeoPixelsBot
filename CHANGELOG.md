@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (todo)
 - event canvas viewport independence
-- nearest-neighbor pixel ordering strategy
+
+## [0.5.0] - 2026-12-12
+### Added
+- **Smart Co-op Ordering Strategy (Default):** Added a 3-phase `Smart Co-op` (`🧠 智能协作`) placement strategy designed for human-bot collaboration:
+  1. Detects large contiguous color blocks (area ≥ 100 and interior depth ≥ 4 via multi-source BFS distance transform) and paints a 2-pixel inner border plus a center cross at the deepest interior point.
+  2. Prioritizes small/fine detail regions (rarest color first) so the bot handles complex details while humans fill large marked blocks.
+  3. Fills remaining large-block interiors via a contiguous 4-neighbor BFS wave from a corner, keeping uncolored regions whole. Live canvas checks automatically re-prioritize any damaged border or detail pixels on subsequent cycles.
+- **Additional Pixel Ordering Strategies:** Added selectable ordering strategies in the Settings tab (`Smart Co-op`, `Rarest Color First`, `Outline First`, `Top to Bottom`, and `Random`), persisted in `ghostBotConfig_v2`.
+- **Visual Ignored Colors Palette:** Added an interactive color swatch grid in the Colors tab that scans all colors from the loaded ghost image (with counts and tooltips), allows one-click ignore/restore toggling and clearing, persists `ignoredColors` in `ghostBotConfig_v2`, and stays synced with `ghostBot.ignoreColors()`.
+- **Compact 3-Tab Panel Layout:** Reorganized the GUI into **Control**, **Colors**, and **Settings** tabs with pinned status and Start/Stop controls, dark thin scrollbars, and crisp aligned SVG minimize/restore/close icons, with full EN/ZH/FR localization.
+
+### Changed
+- **Fail-Fast Start Behavior:** Ghost pixel data is now loaded explicitly on Start (instead of infinite retry loops when empty); if no valid pixels are available, the bot warns the user and stops cleanly.
+- **Charging Status Display:** Updated the charging status indicator to show `(currentEnergy / maxEnergy) [Threshold: target]` instead of repeating the threshold as the denominator.
+
+### Fixed
+- **Instant Launcher Injection:** Fixed the 30–60s startup delay caused by polling `unsafeWindow.maxEnergy` and `unsafeWindow.Colors` (which are page lexical globals rather than `window` properties); the launcher now mounts immediately once `#controls-left` exists.
+- **Completion-Loop Deadlock:** Fixed `waitForEnergyAndPixels()` stalling indefinitely when `remaining === 0`, ensuring Build Mode triggers `Build Complete!` (with sound & toast) and Maintain Mode enters monitoring properly.
 
 ## [0.4.5] - 2026-12-08
 ### Added
