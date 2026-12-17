@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] (todo)
 - event canvas viewport independence
 
+## [0.5.1] - 2026-12-17
+### Added
+- **Dark-to-Light Ordering Strategy:** Added `🌑 Dark to Light` (`🌑 颜色由深至浅` / `🌑 Du foncé au clair`) pixel ordering sorted by perceptual relative luminance (Rec. 709) so dark lineart and shadows take shape first, with transparent pixels placed last.
+
+### Improved
+- **Non-Blocking & Cached Ghost Image Loading:** Eliminated the ~5s UI freeze on large ghost images when clicking Start:
+  - Added fingerprint caching (`ghostImageOriginalData` reference, coordinates/size, and color filters) for instant `0ms` restarts while preserving automatic hot-reload when switching ghost images in-session.
+  - Replaced multi-pass allocations with a single-pass RGBA scan, shared `Color` instances, and zero-allocation palette color counting.
+  - Refactored `computeSmartRanks()` to run lazily only in `Smart Co-op` mode using flat `Int32Array` grids/queues instead of string-keyed maps, yielding every 12ms via async time-slicing so the page stays responsive.
+
 ## [0.5.0] - 2026-12-12
 ### Added
 - **Smart Co-op Ordering Strategy (Default):** Added a 3-phase `Smart Co-op` (`🧠 智能协作`) placement strategy designed for human-bot collaboration:

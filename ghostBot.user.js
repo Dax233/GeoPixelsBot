@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GhostPixel Bot (Dax233's Fork)
 // @namespace    https://github.com/Dax233
-// @version      0.5.0
+// @version      0.5.1
 // @description  A bot to place pixels from the ghost image on https://geopixels.net
 // @description:fr Place les pixels d’une image fantôme sur GeoPixels.
 // @author       Dax233 (Original by nymtuta)
@@ -101,6 +101,11 @@
         "en": "✏️ Outline First",
         "zh": "✏️ 轮廓边缘优先",
         "fr": "✏️ Contours d’abord"
+    },
+    "orderDarkToLight": {
+        "en": "🌑 Dark to Light",
+        "zh": "🌑 颜色由深至浅",
+        "fr": "🌑 Du foncé au clair"
     },
     "orderTopToBottom": {
         "en": "⬇️ Top to Bottom",
@@ -1137,6 +1142,7 @@
               <select id="bot-order-select" class="gb-input">
                 <option value="smart" data-gb-i18n="orderSmart">${t("orderSmart")}</option>
                 <option value="colorFreq" data-gb-i18n="orderColorFreq">${t("orderColorFreq")}</option>
+                <option value="darkToLight" data-gb-i18n="orderDarkToLight">${t("orderDarkToLight")}</option>
                 <option value="outline" data-gb-i18n="orderOutline">${t("orderOutline")}</option>
                 <option value="topToBottom" data-gb-i18n="orderTopToBottom">${t("orderTopToBottom")}</option>
                 <option value="random" data-gb-i18n="orderRandom">${t("orderRandom")}</option>
@@ -1322,7 +1328,8 @@
       if (e.target.id === "btn-clear-ignored") {
         updateConfig("ignoredColors", []);
         syncIgnoredColorsFromConfig();
-        setGhostPixelData();
+        invalidateGhostPixelCache();
+        if (isRunning) setGhostPixelData();
         if (usw.ghostBotGui && usw.ghostBotGui.refreshPalette)
           usw.ghostBotGui.refreshPalette();
       }
@@ -1337,7 +1344,8 @@
         else current.push(hex);
         updateConfig("ignoredColors", current);
         syncIgnoredColorsFromConfig();
-        setGhostPixelData();
+        invalidateGhostPixelCache();
+        if (isRunning) setGhostPixelData();
         if (usw.ghostBotGui && usw.ghostBotGui.refreshPalette)
           usw.ghostBotGui.refreshPalette();
       }
@@ -1494,27 +1502,37 @@
       if (!grid) return;
 
       const colorCounts = new Map();
-      const imageData = getGhostImageData();
-      if (imageData && Array.isArray(imageData.data)) {
-        for (const d of imageData.data) {
-          if (!botConfig.placeTransparent && d.color.a === 0) continue;
-          const val = d.color.val();
-          const prev = colorCounts.get(val);
-          if (prev) prev.count++;
-          else colorCounts.set(val, { color: d.color, hex: d.color.hex(), count: 1 });
+      if (
+        typeof ghostImageOriginalData !== "undefined" &&
+        ghostImageOriginalData?.data
+      ) {
+        const raw = ghostImageOriginalData.data;
+        const includeTransparent = !!botConfig.placeTransparent;
+        for (let i = 0; i < raw.length; i += 4) {
+          const a = raw[i + 3];
+          if (!includeTransparent && a === 0) continue;
+          const val =
+            a === 0 ? -1 : (raw[i] << 16) + (raw[i + 1] << 8) + raw[i + 2];
+          colorCounts.set(val, (colorCounts.get(val) || 0) + 1);
         }
+      }
+
+      const entryMap = new Map();
+      for (const [val, count] of colorCounts.entries()) {
+        const c = Color.fromId(val);
+        entryMap.set(val, { color: c, hex: c.hex(), count });
       }
       // Include persisted ignored colors even when ghost image is not loaded yet
       for (const hex of botConfig.ignoredColors || []) {
         try {
           const c = Color.fromHex(hex);
-          if (!colorCounts.has(c.val())) {
-            colorCounts.set(c.val(), { color: c, hex: c.hex(), count: 0 });
+          if (!entryMap.has(c.val())) {
+            entryMap.set(c.val(), { color: c, hex: c.hex(), count: 0 });
           }
         } catch (_) {}
       }
 
-      const entries = Array.from(colorCounts.values()).sort(
+      const entries = Array.from(entryMap.values()).sort(
         (a, b) => b.count - a.count
       );
       grid.innerHTML = "";
@@ -1655,13 +1673,11 @@
     );
   };
 
-  // Smart Co-op precomputation:
+  // Smart Co-op precomputation (flat Int32Array grid + periodic async yield to avoid UI freeze):
   // Phase 1: 2-ring inner border + deepest-interior center cross for large blocks
   // Phase 2: small/fine detail pixels (rarest color first)
   // Phase 3: remaining large-block interiors via connected BFS wave from a corner
-  // Because getPixelsToPlace() re-checks the live canvas every cycle and sorts by
-  // smartRank, any damaged Phase 1/2 pixels are automatically prioritized for repair.
-  const computeSmartRanks = (pixels) => {
+  const computeSmartRanks = async (pixels) => {
     const n = pixels.length;
     if (n === 0) return;
 
@@ -1669,12 +1685,67 @@
     const LARGE_BLOCK_MIN_DIST = 4;
     const BORDER_RINGS = 2;
 
-    const coordToIdx = new Map();
+    let sliceStart = Date.now();
+    const maybeYield = async () => {
+      if (Date.now() - sliceStart >= 12) {
+        await sleep(0);
+        sliceStart = Date.now();
+      }
+    };
+
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity;
+    const colorVals = new Int32Array(n);
+    const xs = new Int32Array(n);
+    const ys = new Int32Array(n);
     for (let i = 0; i < n; i++) {
-      coordToIdx.set(`${pixels[i].gridCoord.x},${pixels[i].gridCoord.y}`, i);
+      const x = pixels[i].gridCoord.x;
+      const y = pixels[i].gridCoord.y;
+      xs[i] = x;
+      ys[i] = y;
+      colorVals[i] = pixels[i].color.val();
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
 
+    const spanW = maxX - minX + 1;
+    const spanH = maxY - minY + 1;
+    const useFlatGrid = spanW * spanH <= 16000000;
+    let flatGrid = null;
+    let coordToIdx = null;
+    if (useFlatGrid) {
+      flatGrid = new Int32Array(spanW * spanH);
+      flatGrid.fill(-1);
+      for (let i = 0; i < n; i++) {
+        flatGrid[(ys[i] - minY) * spanW + (xs[i] - minX)] = i;
+      }
+    } else {
+      coordToIdx = new Map();
+      for (let i = 0; i < n; i++) {
+        coordToIdx.set(`${xs[i]},${ys[i]}`, i);
+      }
+    }
+
+    const lookup = (x, y) => {
+      if (useFlatGrid) {
+        const lx = x - minX;
+        const ly = y - minY;
+        if (lx < 0 || lx >= spanW || ly < 0 || ly >= spanH) return -1;
+        return flatGrid[ly * spanW + lx];
+      }
+      const v = coordToIdx.get(`${x},${y}`);
+      return v === undefined ? -1 : v;
+    };
+
     const visited = new Uint8Array(n);
+    const compId = new Int32Array(n);
+    compId.fill(-1);
+    const distArr = new Int32Array(n);
+    const queue = new Int32Array(n);
     const largeBlocks = [];
     const detailIndices = [];
     const dirs = [
@@ -1685,73 +1756,87 @@
     ];
 
     // 1. Find 4-connected same-color components
+    let nextCompId = 0;
     for (let i = 0; i < n; i++) {
       if (visited[i]) continue;
-      const colorVal = pixels[i].color.val();
-      const comp = [i];
+      const cid = nextCompId++;
+      const cval = colorVals[i];
+      let qHead = 0,
+        qTail = 0;
+      queue[qTail++] = i;
       visited[i] = 1;
-      for (let head = 0; head < comp.length; head++) {
-        const cur = comp[head];
-        const { x, y } = pixels[cur].gridCoord;
-        for (const [dx, dy] of dirs) {
-          const nb = coordToIdx.get(`${x + dx},${y + dy}`);
-          if (nb !== undefined && !visited[nb] && pixels[nb].color.val() === colorVal) {
+      compId[i] = cid;
+
+      while (qHead < qTail) {
+        const cur = queue[qHead++];
+        const x = xs[cur];
+        const y = ys[cur];
+        for (let d = 0; d < 4; d++) {
+          const nb = lookup(x + dirs[d][0], y + dirs[d][1]);
+          if (nb !== -1 && !visited[nb] && colorVals[nb] === cval) {
             visited[nb] = 1;
-            comp.push(nb);
+            compId[nb] = cid;
+            queue[qTail++] = nb;
           }
         }
+        if ((qHead & 4095) === 0) await maybeYield();
       }
 
-      if (comp.length < LARGE_BLOCK_MIN_AREA) {
-        for (const idx of comp) detailIndices.push(idx);
+      if (qTail < LARGE_BLOCK_MIN_AREA) {
+        for (let k = 0; k < qTail; k++) detailIndices.push(queue[k]);
         continue;
       }
 
+      const comp = queue.slice(0, qTail);
+
       // 2. Multi-source BFS distance transform from component boundary
-      const compSet = new Set(comp);
-      const dist = new Map();
-      const queue = [];
-      for (const idx of comp) {
-        const { x, y } = pixels[idx].gridCoord;
+      let bHead = 0,
+        bTail = 0;
+      for (let k = 0; k < comp.length; k++) {
+        const idx = comp[k];
+        const x = xs[idx];
+        const y = ys[idx];
         let isBoundary = false;
-        for (const [dx, dy] of dirs) {
-          const nb = coordToIdx.get(`${x + dx},${y + dy}`);
-          if (nb === undefined || !compSet.has(nb)) {
+        for (let d = 0; d < 4; d++) {
+          const nb = lookup(x + dirs[d][0], y + dirs[d][1]);
+          if (nb === -1 || compId[nb] !== cid) {
             isBoundary = true;
             break;
           }
         }
         if (isBoundary) {
-          dist.set(idx, 1);
-          queue.push(idx);
+          distArr[idx] = 1;
+          queue[bTail++] = idx;
         }
       }
 
       let maxDist = 1;
       let centerIdx = comp[0];
-      for (let head = 0; head < queue.length; head++) {
-        const cur = queue[head];
-        const d = dist.get(cur);
-        if (d > maxDist) {
-          maxDist = d;
+      while (bHead < bTail) {
+        const cur = queue[bHead++];
+        const dVal = distArr[cur];
+        if (dVal > maxDist) {
+          maxDist = dVal;
           centerIdx = cur;
         }
-        const { x, y } = pixels[cur].gridCoord;
-        for (const [dx, dy] of dirs) {
-          const nb = coordToIdx.get(`${x + dx},${y + dy}`);
-          if (nb !== undefined && compSet.has(nb) && !dist.has(nb)) {
-            dist.set(nb, d + 1);
-            queue.push(nb);
+        const x = xs[cur];
+        const y = ys[cur];
+        for (let d = 0; d < 4; d++) {
+          const nb = lookup(x + dirs[d][0], y + dirs[d][1]);
+          if (nb !== -1 && compId[nb] === cid && distArr[nb] === 0) {
+            distArr[nb] = dVal + 1;
+            queue[bTail++] = nb;
           }
         }
+        if ((bHead & 4095) === 0) await maybeYield();
       }
 
       if (maxDist < LARGE_BLOCK_MIN_DIST) {
-        for (const idx of comp) detailIndices.push(idx);
+        for (let k = 0; k < comp.length; k++) detailIndices.push(comp[k]);
         continue;
       }
 
-      largeBlocks.push({ comp, compSet, dist, maxDist, centerIdx });
+      largeBlocks.push({ cid, comp, maxDist, centerIdx });
     }
 
     // Order large blocks from largest to smallest
@@ -1764,79 +1849,84 @@
     for (const block of largeBlocks) {
       for (let ring = 1; ring <= BORDER_RINGS; ring++) {
         const ringPixels = [];
-        for (const idx of block.comp) {
-          if (block.dist.get(idx) === ring) ringPixels.push(idx);
+        for (let k = 0; k < block.comp.length; k++) {
+          const idx = block.comp[k];
+          if (distArr[idx] === ring) ringPixels.push(idx);
         }
-        ringPixels.sort(
-          (a, b) =>
-            pixels[b].gridCoord.y - pixels[a].gridCoord.y ||
-            pixels[a].gridCoord.x - pixels[b].gridCoord.x
-        );
-        for (const idx of ringPixels) {
+        ringPixels.sort((a, b) => ys[b] - ys[a] || xs[a] - xs[b]);
+        for (let k = 0; k < ringPixels.length; k++) {
+          const idx = ringPixels[k];
           pixels[idx].smartRank = rank++;
           assigned[idx] = 1;
         }
       }
 
-      const cx = pixels[block.centerIdx].gridCoord.x;
-      const cy = pixels[block.centerIdx].gridCoord.y;
+      const cx = xs[block.centerIdx];
+      const cy = ys[block.centerIdx];
       const crossRadius = Math.min(3, Math.max(1, block.maxDist - BORDER_RINGS));
       const crossCoords = [[cx, cy]];
       for (let d = 1; d <= crossRadius; d++) {
         crossCoords.push([cx + d, cy], [cx - d, cy], [cx, cy + d], [cx, cy - d]);
       }
       for (const [x, y] of crossCoords) {
-        const idx = coordToIdx.get(`${x},${y}`);
-        if (idx !== undefined && block.compSet.has(idx) && !assigned[idx]) {
+        const idx = lookup(x, y);
+        if (idx !== -1 && compId[idx] === block.cid && !assigned[idx]) {
           pixels[idx].smartRank = rank++;
           assigned[idx] = 1;
         }
       }
+      await maybeYield();
     }
 
     // Phase 2: fine details / small blocks (rarest color first)
     const detailFreq = new Map();
-    for (const idx of detailIndices) {
-      const val = pixels[idx].color.val();
+    for (let k = 0; k < detailIndices.length; k++) {
+      const val = colorVals[detailIndices[k]];
       detailFreq.set(val, (detailFreq.get(val) || 0) + 1);
     }
     detailIndices.sort(
       (a, b) =>
-        detailFreq.get(pixels[a].color.val()) -
-          detailFreq.get(pixels[b].color.val()) ||
-        pixels[b].gridCoord.y - pixels[a].gridCoord.y ||
-        pixels[a].gridCoord.x - pixels[b].gridCoord.x
+        detailFreq.get(colorVals[a]) - detailFreq.get(colorVals[b]) ||
+        ys[b] - ys[a] ||
+        xs[a] - xs[b]
     );
-    for (const idx of detailIndices) {
+    for (let k = 0; k < detailIndices.length; k++) {
+      const idx = detailIndices[k];
       if (!assigned[idx]) {
         pixels[idx].smartRank = rank++;
         assigned[idx] = 1;
       }
     }
+    await maybeYield();
 
     // Phase 3: remaining large-block interiors via connected BFS wave from top-left corner
     for (const block of largeBlocks) {
-      const remaining = block.comp.filter((idx) => !assigned[idx]);
-      remaining.sort(
-        (a, b) =>
-          pixels[b].gridCoord.y - pixels[a].gridCoord.y ||
-          pixels[a].gridCoord.x - pixels[b].gridCoord.x
-      );
-      for (const startIdx of remaining) {
+      const remaining = [];
+      for (let k = 0; k < block.comp.length; k++) {
+        const idx = block.comp[k];
+        if (!assigned[idx]) remaining.push(idx);
+      }
+      remaining.sort((a, b) => ys[b] - ys[a] || xs[a] - xs[b]);
+      for (let k = 0; k < remaining.length; k++) {
+        const startIdx = remaining[k];
         if (assigned[startIdx]) continue;
-        const bfsQueue = [startIdx];
+        let qHead = 0,
+          qTail = 0;
+        queue[qTail++] = startIdx;
         assigned[startIdx] = 1;
-        for (let head = 0; head < bfsQueue.length; head++) {
-          const cur = bfsQueue[head];
+        while (qHead < qTail) {
+          const cur = queue[qHead++];
           pixels[cur].smartRank = rank++;
-          const { x, y } = pixels[cur].gridCoord;
-          for (const [dx, dy] of dirs) {
-            const nb = coordToIdx.get(`${x + dx},${y + dy}`);
-            if (nb !== undefined && block.compSet.has(nb) && !assigned[nb]) {
+          const x = xs[cur];
+          const y = ys[cur];
+          for (let d = 0; d < 4; d++) {
+            const nb = lookup(x + dirs[d][0], y + dirs[d][1]);
+            if (nb !== -1 && compId[nb] === block.cid && !assigned[nb]) {
               assigned[nb] = 1;
-              bfsQueue.push(nb);
+              queue[qTail++] = nb;
             }
           }
+          if ((qHead & 4095) === 0) await maybeYield();
         }
       }
     }
@@ -1847,6 +1937,16 @@
     if (strategy === "smart") {
       return pixels.sort(
         (a, b) => (a.smartRank ?? Number.MAX_SAFE_INTEGER) - (b.smartRank ?? Number.MAX_SAFE_INTEGER)
+      );
+    }
+    if (strategy === "darkToLight") {
+      const luminance = (c) =>
+        c.a === 0 ? Infinity : 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+      return pixels.sort(
+        (a, b) =>
+          luminance(a.color) - luminance(b.color) ||
+          b.gridCoord.y - a.gridCoord.y ||
+          a.gridCoord.x - b.gridCoord.x
       );
     }
     if (strategy === "topToBottom") {
@@ -1895,38 +1995,129 @@
     );
   };
 
-  const setGhostPixelData = () => {
-    log(LOG_LEVELS.info, "Setting/Reloading ghost pixel data...");
+  let lastGhostDataRef = null;
+  let lastGhostMetaKey = "";
+  let smartRanksComputed = false;
+  let isStarting = false;
+
+  const invalidateGhostPixelCache = () => {
+    lastGhostDataRef = null;
+    lastGhostMetaKey = "";
+    smartRanksComputed = false;
+  };
+
+  const setGhostPixelData = async (force = false) => {
     // Colors check
     if (typeof Colors === "undefined" || !Array.isArray(Colors)) {
       log(LOG_LEVELS.error, "Page's `Colors` variable not available.");
       ghostPixelData = [];
+      invalidateGhostPixelCache();
+      return;
+    }
+    if (!ghostImage || !ghostImageOriginalData || !ghostImageTopLeft) {
+      ghostPixelData = [];
+      invalidateGhostPixelCache();
       return;
     }
 
+    const width = ghostImage.width;
+    const topLeftX = ghostImageTopLeft.gridX;
+    const topLeftY = ghostImageTopLeft.gridY;
+    const placeTrans = !!usw.ghostBot?.placeTransparentGhostPixels;
+    const placeFree = !!usw.ghostBot?.placeFreeColors;
+    const ignoredKey = (botConfig.ignoredColors || []).join(",");
+    const metaKey = `${topLeftX},${topLeftY},${width}x${ghostImage.height}|${placeTrans}|${placeFree}|${ignoredKey}|${Colors.length}`;
+
+    // Fast path: reuse cached ghostPixelData if image reference and filters are unchanged
+    if (
+      !force &&
+      ghostPixelData &&
+      ghostImageOriginalData === lastGhostDataRef &&
+      metaKey === lastGhostMetaKey
+    ) {
+      if (
+        (botConfig.orderStrategy || "smart") === "smart" &&
+        !smartRanksComputed &&
+        ghostPixelData.length > 0
+      ) {
+        await computeSmartRanks(ghostPixelData);
+        smartRanksComputed = true;
+      }
+      return;
+    }
+
+    log(LOG_LEVELS.info, "Setting/Reloading ghost pixel data...");
     const availableColorSet = new Set(
       Colors.map((c) => Color.fromHex(c).val())
     );
-    const imageData = getGhostImageData();
-    if (!imageData) {
-      ghostPixelData = [];
-      return;
+    const raw = ghostImageOriginalData.data;
+    const totalRaw = raw.length;
+    const filtered = [];
+    const colorCache = new Map();
+    const tileKeyCache = new Map();
+
+    let sliceStart = Date.now();
+    const CHUNK_BYTES = 65536 * 4;
+    for (let offset = 0; offset < totalRaw; offset += CHUNK_BYTES) {
+      const end = Math.min(offset + CHUNK_BYTES, totalRaw);
+      for (let i = offset; i < end; i += 4) {
+        const a = raw[i + 3];
+        if (!placeTrans && a === 0) continue;
+        const val =
+          a === 0 ? -1 : (raw[i] << 16) + (raw[i + 1] << 8) + raw[i + 2];
+        if (!placeFree && freeColorSet.has(val)) continue;
+        if (!availableColorSet.has(val)) continue;
+        if (ignoredColors.has(val)) continue;
+
+        let colorObj = colorCache.get(val);
+        if (!colorObj) {
+          colorObj =
+            a === 0
+              ? new Color(0, 0, 0, 0)
+              : new Color(raw[i], raw[i + 1], raw[i + 2], a);
+          colorCache.set(val, colorObj);
+        }
+
+        const pixelIdx = i >> 2;
+        const gx = topLeftX + (pixelIdx % width);
+        const gy = topLeftY - Math.floor(pixelIdx / width);
+        const tileX = Math.floor(gx / TILE_SIZE) * TILE_SIZE;
+        const tileY = Math.floor(gy / TILE_SIZE) * TILE_SIZE;
+        const tileHash = tileX * 4294967296 + tileY;
+        let tileKey = tileKeyCache.get(tileHash);
+        if (!tileKey) {
+          tileKey = `${tileX},${tileY}`;
+          tileKeyCache.set(tileHash, tileKey);
+        }
+
+        filtered.push({
+          i: pixelIdx,
+          gridCoord: { x: gx, y: gy },
+          color: colorObj,
+          tileX,
+          tileY,
+          tileKey,
+        });
+      }
+      if (end < totalRaw && Date.now() - sliceStart >= 12) {
+        await sleep(0);
+        sliceStart = Date.now();
+      }
     }
 
-    ghostPixelData = imageData.data
-      .filter(
-        (d) =>
-          (usw.ghostBot.placeTransparentGhostPixels || d.color.a > 0) &&
-          (usw.ghostBot.placeFreeColors || !freeColorSet.has(d.color.val())) &&
-          availableColorSet.has(d.color.val()) &&
-          !ignoredColors.has(d.color.val())
-      )
-      .map((p) => {
-        const tileX = Math.floor(p.gridCoord.x / TILE_SIZE) * TILE_SIZE;
-        const tileY = Math.floor(p.gridCoord.y / TILE_SIZE) * TILE_SIZE;
-        return { ...p, tileX, tileY, tileKey: `${tileX},${tileY}` };
-      });
-    computeSmartRanks(ghostPixelData);
+    ghostPixelData = filtered;
+    lastGhostDataRef = ghostImageOriginalData;
+    lastGhostMetaKey = metaKey;
+    smartRanksComputed = false;
+
+    if (
+      (botConfig.orderStrategy || "smart") === "smart" &&
+      ghostPixelData.length > 0
+    ) {
+      await computeSmartRanks(ghostPixelData);
+      smartRanksComputed = true;
+    }
+
     log(
       LOG_LEVELS.info,
       `Filtered ghost pixels. Total: ${ghostPixelData.length}`
@@ -2015,7 +2206,7 @@
   };
 
   const getPixelsToPlace = async () => {
-    if (!ghostPixelData) setGhostPixelData();
+    if (!ghostPixelData) await setGhostPixelData();
     if (!ghostPixelData || ghostPixelData.length === 0) return [];
 
     // Event canvas mode: read from the event layer's tile cache (separate from World)
@@ -2261,15 +2452,21 @@
       updateGuiStatus("Ghost 图未加载", "red", "❌");
       return;
     }
-    if (isRunning) return;
+    if (isRunning || isStarting) return;
 
     log(
       LOG_LEVELS.info,
       `Starting Ghost Bot in [${botConfig.mode.toUpperCase()}] mode...`
     );
 
-    // Refresh ghost pixel data on start only; if empty, notify and stop instead of looping forever
-    setGhostPixelData();
+    // Non-blocking ghost pixel data refresh on start (0ms cache hit if unchanged)
+    isStarting = true;
+    try {
+      updateGuiStatus("Setting/Reloading ghost pixel data...", "#A8D0DC", "⏳");
+      await setGhostPixelData();
+    } finally {
+      isStarting = false;
+    }
     if (!ghostPixelData || ghostPixelData.length === 0) {
       log(LOG_LEVELS.warn, "未获取到有效像素数据，请稍后重试");
       updateGuiStatus("未获取到有效像素数据，请稍后重试", "orange", "⚠️");
@@ -2424,7 +2621,7 @@
   usw.ghostBot = {
     placeTransparentGhostPixels: botConfig.placeTransparent,
     placeFreeColors: botConfig.placeFree,
-    ignoreColors: withErrorHandling((input, sep = ",") => {
+    ignoreColors: withErrorHandling(async (input, sep = ",") => {
       const colorList =
         input == null ? [] : Array.isArray(input) ? input : input.split(sep);
       const hexList = colorList
@@ -2433,7 +2630,7 @@
         .map((c) => Color.fromHex(c).hex());
       updateConfig("ignoredColors", hexList);
       syncIgnoredColorsFromConfig();
-      setGhostPixelData();
+      await setGhostPixelData();
       if (usw.ghostBotGui && usw.ghostBotGui.refreshPalette)
         usw.ghostBotGui.refreshPalette();
     }),
@@ -2449,7 +2646,8 @@
     reload: () => {
       serverTileCache.clear();
       tileTimestamps.clear();
-      setGhostPixelData();
+      invalidateGhostPixelCache();
+      return setGhostPixelData(true);
     },
     config: botConfig,
   };
